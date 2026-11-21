@@ -18,7 +18,10 @@
     "test:share": "node scripts/share-e2e.mjs",
     "test:tour": "node scripts/tour-e2e.mjs",
     "test:umbra": "tsx scripts/umbratest.ts",
-    "asset:umbra": "node scripts/umbra-asset.mjs"
+    "asset": "node scripts/char-asset.mjs",
+    "test:grikk": "tsx scripts/grikktest.ts",
+    "test:raka": "tsx scripts/rakatest.ts",
+    "test:ulrak": "tsx scripts/ulraktest.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",

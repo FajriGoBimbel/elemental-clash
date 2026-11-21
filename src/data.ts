@@ -1,6 +1,6 @@
 // Data game: elemen, karakter, jurus, arena, tingkat bot, mode cerita.
 export type L = [string, string]; // [Indonesia, English]
-export type Elem = 'air' | 'api' | 'batu' | 'angin' | 'petir' | 'tumbuhan' | 'netral' | 'bayangan';
+export type Elem = 'air' | 'api' | 'batu' | 'angin' | 'petir' | 'tumbuhan' | 'netral' | 'bayangan' | 'racun';
 
 export const ELEM_ORDER: Elem[] = ['air', 'api', 'batu', 'angin', 'petir', 'tumbuhan'];
 
@@ -16,6 +16,8 @@ export const ELEMS: Record<Elem, { name: L; col: number; acc: number; strong: El
   // Bayangan (CR-003): seperti Bela Diri, ×1 terhadap semua elemen; keunggulannya lewat teleport & Tikam Belakang.
   // col = warna UI yang tetap terbaca di latar gelap (ungu tinta #3b2d5e dipakai di mantel model)
   bayangan: { name: ['Bayangan', 'Shadow'], col: 0x9a5ce0, acc: 0xd9a8ff, strong: [], weak: [] },
+  // Racun (CR-004): ×1 terhadap semua elemen; keunggulannya lewat racun bertingkat
+  racun: { name: ['Racun', 'Poison'], col: 0xa8d335, acc: 0x8e44ff, strong: [], weak: [] },
 };
 
 export const ADV = 1.25, DIS = 0.8, ARENA_BONUS = 1.1;
@@ -26,7 +28,9 @@ export function elemMul(a: Elem, d: Elem): number {
 export const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
 
 /** bleed = berdarah (detik): damage kecil berkala, tidak menumpuk, tidak bisa mengalahkan lawan */
-export interface StatusFx { burn?: number; shock?: number; slow?: number; root?: number; bleed?: number }
+/** poison = tambah tingkat racun (maks. 3; tiap tingkat damage berkala, durasi 4 dtk diperbarui) */
+/** mark = tanda pisau (detik): serangan berikutnya ke lawan bertanda +15% lalu tanda hilang */
+export interface StatusFx { burn?: number; shock?: number; slow?: number; root?: number; bleed?: number; poison?: number; mark?: number }
 export interface Move {
   id: string; name?: L; desc?: L; anim: string;
   su: number; ac: number; re: number; dmg: number;
@@ -50,6 +54,10 @@ export interface Move {
   ai?: [number, number];
   /** penutup kombo: [gerakan versi hold, tombol yang ditahan]; `crush` = menembus tangkisan */
   hold?: [string, 'atk' | 'hvy']; crush?: boolean;
+  /** slide = hurtbox turun selama gerakan (lolos di bawah proyektil); bounce = penyerang memantul ke udara bila kena; halfBlock = ditangkis tetap separuh damage */
+  slide?: boolean; bounce?: number; halfBlock?: boolean;
+  /** recoil = penyerang terhentak mundur (m/dtk) bila kena atau ditangkis (Tembakan Dekat Ulrak) */
+  recoil?: number;
 }
 export interface Look {
   h: number; bulk: number; sh: number; skin: number; c1: number; c2: number; hair: number;
@@ -65,6 +73,16 @@ export interface CharDef {
   tough?: boolean;
   /** pasif Tikam Belakang: serangan yang mengenai punggung lawan +20% damage (bukan pamungkas) */
   backstab?: boolean;
+  /** ukuran tubuh relatif (tinggi hurtbox & lebar dorong); bawaan 1 */
+  size?: number;
+  /** jumlah serangan udara per lompatan; bawaan 1 */
+  airAtk?: number;
+  /** klip animasi bawaan model GLB untuk menang & emote (mis. 'Eating') */
+  winClip?: string;
+  /** Parkour (Raka): kecepatan lompat ganda; juga mengaktifkan pantulan dinding */
+  airJump?: number;
+  /** Naluri Pemburu (Ulrak): anak panahnya +25% damage bila kena dari jarak ≥ 5 m; bot menjaga jarak */
+  archer?: boolean;
 }
 
 /** Serangan dasar + kombo 3 gerakan (L = Light, H = Heavy):
@@ -165,6 +183,77 @@ function umbraMoves(): Record<string, Move> {
     anim: 'vanish', su: .12, ac: .06, re: .16, dmg: 0, spawn: 'shadowStep', inv: true, cd: 4, ai: [1.6, 5] };
   mv.ult = { id: 'ult', name: ['Seribu Bayangan', 'Thousand Shadows'], desc: ['Umbra lenyap lalu menebas 6 kali dari sisi bergantian dan menutup dengan tusukan rapier yang melontarkan. Tidak bisa ditangkis; luput bila lawan lebih dari ±5 m di depan.', "Umbra vanishes, slashes 6 times from alternating sides, then finishes with a launching rapier thrust. Can't be blocked; misses if the foe is more than ~5 m ahead."],
     anim: 'vanish', su: .35, ac: 1.35, re: .45, dmg: 0, spawn: 'thousand', ult: true, inv: true, ai: [0, 4.5] };
+  return mv;
+}
+
+/** Grikk (Racun): belati beracun di tangan kanan, tusukan cepat 4 pukulan, bom racun, gerombolan goblin. */
+function grikkMoves(): Record<string, Move> {
+  const P1 = { poison: 1 };
+  const mv = basic(1.35, .92, { name: ['Tendangan Goblin', 'Goblin Kicks'] }, {}, {
+    a1: { name: ['Tusuk', 'Stab'], anim: 'thrust', su: .08, dmg: 30, lunge: 3 },
+    a2: { name: ['Tusuk', 'Stab'], anim: 'thrust2', su: .08, dmg: 32, lunge: 3 },
+    a3: { name: ['Tusuk', 'Stab'], anim: 'thrust', su: .09, ac: .08, re: .22, dmg: 34, kb: [2.5, 0], stun: .38, launch: false, strong: false, lunge: 3, branch: { atk: 'a4', hvy: 'a3h' } },
+    a3h: { name: ['Sabetan Racun', 'Poison Slash'], desc: ['L-L-H: sabetan belati ke atas yang melontarkan lawan dan menambah 1 tingkat racun.', 'L-L-H: an upward dagger slash that launches the foe and adds 1 poison level.'], anim: 'upthrust', fx: P1, vis: 'poisonSlash' },
+    hv: { name: ['Seruduk Kepala', 'Headbutt'], anim: 'headbutt', box: [.1, 1.5, .5, 1.3], lunge: 4 },
+    hv2: { name: ['Tendangan Kaki Telanjang', 'Barefoot Kick'], anim: 'roundhouse' },
+    hv3: { name: ['Lompatan Tikam', 'Leaping Stab'], desc: ['Penutup H-H-H: melompat tinggi lalu menikam ke bawah, menambah 1 tingkat racun.', 'H-H-H finisher: leaps high and stabs downward, adding 1 poison level.'],
+      anim: 'stabdive', box: [.1, 1.6, -.2, 1.6], hop: 7, lunge: 4, kb: [5, 7], fx: P1, vis: 'poisonSlash' },
+    hl: { name: ['Gigitan Goblin', 'Goblin Bite'], desc: ['H-L: menerkam dan menggigit; memulihkan HP Grikk sebesar separuh damage. Tangkapan: tidak bisa ditangkis, luput bila lawan di udara.', "H-L: pounces and bites, restoring half the damage as Grikk's HP. A grab: can't be blocked, misses airborne foes."],
+      anim: 'bite', su: .14, ac: .12, re: .34, dmg: 62, box: [.1, 1.5, 0, 1.4], kb: [3, 0], stun: .5, lunge: 7, grab: true, drain: .5 },
+    hhl: { anim: 'thrust2' }, a2h: { anim: 'roundhouse' }, a3hh: { anim: 'stabdive', fx: P1 },
+    air: { name: ['Tikam Udara', 'Air Stab'], desc: ['Di udara: Grikk bisa menyerang 2 kali dalam satu lompatan (karakter lain 1 kali).', 'In the air: Grikk can attack twice per jump (others once).'] },
+    hvAir: { anim: 'dive', fx: P1 },
+    // penutup L-L-L-L: cakaran ke wajah yang membuat lawan terhuyung lebih lama (harus ada sebelum varian hold dibuat)
+    a4: { id: 'a4', name: ['Cakar Licik', 'Sly Claw'], desc: ['Penutup L-L-L-L: cakaran ke wajah yang membuat lawan terhuyung lebih lama.', "L-L-L-L finisher: a claw to the face that leaves the foe staggered longer."],
+    anim: 'hook', su: .13, ac: .1, re: .34, dmg: 50, box: [.1, 1.55, .6, 1.6], kb: [4, 0], stun: .75, strong: true, lunge: 3 },
+  });
+  mv.s1 = { id: 's1', name: ['Bom Racun', 'Poison Bomb'], desc: ['Melempar botol melengkung ±4 m; pecah menjadi awan racun 2,5 detik yang menambah 1 tingkat racun tiap detik.', 'Lobs a flask ~4 m; it bursts into a 2.5 s poison cloud that adds 1 poison level per second.'],
+    anim: 'cast', su: .16, ac: .08, re: .26, dmg: 0, spawn: 'poisonBomb', cd: 4, ai: [2.2, 6] };
+  mv.ult = { id: 'ult', name: ['Gerombolan Goblin', 'Goblin Horde'], desc: ['Bersiul memanggil 5 goblin kecil yang berlari menyeberangi arena dan menikam lawan yang dilewati; tiap goblin menambah 1 tingkat racun. Bisa ditangkis tapi menguras stamina; lompat untuk menghindari sebagian.', 'Whistles for 5 small goblins that rush across the arena stabbing the foe; each adds 1 poison level. Blockable but drains stamina; jump to dodge some.'],
+    anim: 'raise', su: .3, ac: .25, re: .4, dmg: 0, spawn: 'horde', ult: true, inv: true, ai: [0, 9] };
+  return mv;
+}
+
+/** Raka (Bela Diri): belati di tangan kanan, tendangan parkour, pisau lempar, serangan dari atap. */
+function rakaMoves(): Record<string, Move> {
+  const mv = basic(1.45, 1, { name: ['Tendangan Parkour', 'Parkour Kicks'] }, {}, {
+    a1: { name: ['Tusuk', 'Stab'], anim: 'thrust', dmg: 36 },
+    a2: { name: ['Sabet', 'Slash'], anim: 'hook', dmg: 42, launch: false, kb: [3.5, 0], strong: false, branch: { atk: 'a3', hvy: 'a3h' } },
+    a3: { name: ['Tikam Putar', 'Spinning Stab'], desc: ['Penutup L-L-L: berputar sambil menikam, mendorong lawan jauh.', 'L-L-L finisher: spins and stabs, pushing the foe far away.'], anim: 'spinfist', kb: [11, 2], launch: false, stun: .45 },
+    a3h: { name: ['Sikut Lompat', 'Leaping Elbow'], desc: ['L-L-H: melompat kecil dan menghantamkan siku; langsung bisa disambung lompat ganda.', 'L-L-H: a small leap into an elbow strike; chain straight into a double jump.'], anim: 'elbow', hop: 7, kb: [3, 9] },
+    hv: { name: ['Tendangan Depan', 'Front Kick'] }, hv2: { name: ['Tendangan Samping', 'Side Kick'] },
+    hv3: { name: ['Tendangan Gunting', 'Scissor Kick'], desc: ['Penutup H-H-H: salto gunting yang melontarkan lawan ke atas.', 'H-H-H finisher: a scissor flip kick that launches the foe upward.'], anim: 'flipkick', kb: [3, 12] },
+    hl: { name: ['Selip Rendah', 'Low Slide'], desc: ['H-L: meluncur rendah di lantai, lolos di bawah proyektil setinggi dada, dan menyapu kaki lawan.', 'H-L: slides low along the floor, under chest-high projectiles, sweeping the foe\'s legs.'],
+      anim: 'sweep', su: .1, ac: .22, re: .3, dmg: 48, box: [-.2, 1.55, 0, .6], kb: [3, 8], stun: .4, launch: true, lunge: 12, pass: true, slide: true },
+    hvAir: { name: ['Injak Tikam', 'Stomp Stab'], desc: ['Di udara + Heavy: menukik menginjak lawan sambil menikam; memantul kembali ke udara bila kena.', 'Air + Heavy: dives to stomp and stab the foe; bounces back into the air on hit.'], anim: 'dive', bounce: 11 },
+  });
+  mv.s1 = { id: 's1', name: ['Pisau Lempar', 'Throwing Knife'], desc: ['Pisau lurus yang sangat cepat, damage kecil, menandai lawan 3 detik: serangan berikutnya +15%. Bisa dilempar di udara.', 'A very fast straight knife, low damage, marks the foe for 3 s: the next hit deals +15%. Can be thrown in the air.'],
+    anim: 'cast', su: .1, ac: .06, re: .2, dmg: 0, spawn: 'knife', cd: 2.5, air: true, ai: [2.5, 9] };
+  mv.ult = { id: 'ult', name: ['Serangan Atap', 'Rooftop Strike'], desc: ['Melompat keluar layar; titik jatuhnya ditandai di bawah lawan 0,8 detik, lalu menukik dengan injakan dan tikaman besar. Dash keluar tanda untuk menghindar; ditangkis tetap separuh damage.', 'Leaps off screen; the landing spot is marked under the foe for 0.8 s, then dives with a huge stomp and stab. Dash out of the mark to dodge; blocking still takes half damage.'],
+    anim: 'upper', su: .2, ac: 1.1, re: .35, dmg: 0, spawn: 'rooftop', ult: true, inv: true, ai: [0, 9] };
+  return mv;
+}
+
+/** Ulrak (Angin): orc pemanah. Busur di tangan kiri, anak panah di tangan kanan; menjaga jarak dengan anak panah. */
+function ulrakMoves(): Record<string, Move> {
+  const mv = basic(1.3, 1, { name: ['Serangan Orc', 'Orc Strikes'] }, {}, {
+    a1: { name: ['Hantam Busur', 'Bow Bash'], anim: 'cross' },
+    a2: { name: ['Sikut Orc', 'Orc Elbow'], anim: 'elbow', box: [.1, 1.4, .8, 1.8] },
+    a3: { name: ['Tembakan Dekat', 'Point-Blank Shot'], desc: ['Penutup L-L-L: menembakkan panah tepat di depan lawan; lawan terdorong jauh dan Ulrak terhentak mundur membuka jarak.', 'L-L-L finisher: fires an arrow right into the foe; they are knocked far back and Ulrak recoils, opening space.'],
+      anim: 'shoot', su: .16, box: [.1, 1.9, .9, 1.7], kb: [13, 3], launch: false, stun: .5, lunge: 1, recoil: 7, vis: 'pointBlank' },
+    hv: { name: ['Dorong Bahu', 'Shoulder Ram'], anim: 'headbutt', box: [.1, 1.5, .5, 1.6], lunge: 4 },
+    hv2: { name: ['Ayun Busur', 'Bow Swing'], anim: 'slash' },
+    hv3: { name: ['Hentak Bumi', 'Earth Stomp'], desc: ['Penutup H-H-H: menghentak tanah dengan kedua tinju; lawan di depan terlontar ke atas.', 'H-H-H finisher: pounds the ground with both fists; the foe in front is launched upward.'],
+      anim: 'slam', box: [.1, 1.9, 0, 1.4], kb: [4, 12], lunge: 1 },
+    hl: { name: ['Lompat Mundur Tembak', 'Retreat Shot'], desc: ['H-L: melompat ke belakang sambil menembakkan anak panah ke depan.', 'H-L: leaps backward while firing an arrow forward.'],
+      anim: 'backshot', su: .1, ac: .08, re: .32, dmg: 0, box: undefined, spawn: 'arrow', hop: 7, lunge: -6, branch: undefined },
+    hvAir: { name: ['Panah Tukik', 'Dive Arrow'], desc: ['Di udara + Heavy: menembakkan anak panah miring ke bawah.', 'Air + Heavy: fires an arrow diagonally downward.'],
+      anim: 'airshoot', su: .12, ac: .08, re: .2, dmg: 0, box: undefined, spawn: 'diveArrow' },
+  });
+  mv.s1 = { id: 's1', name: ['Panah Berburu', 'Hunting Arrow'], desc: ['Menarik busur lalu melepas anak panah lurus yang cepat. Pasif Naluri Pemburu: +25% damage bila kena dari jarak 5 m atau lebih. Tidak bisa di udara; lawan yang menunduk lolos di bawahnya.', 'Draws the bow and looses a fast straight arrow. Passive Hunter\'s Instinct: +25% damage when it hits from 5 m or more. Not usable in the air; crouching foes slip under it.'],
+    anim: 'shoot', su: .2, ac: .06, re: .26, dmg: 0, spawn: 'arrow', cd: 1.6, ai: [3, 12] };
+  mv.ult = { id: 'ult', name: ['Hujan Panah', 'Arrow Rain'], desc: ['Menembak ke langit; area di posisi lawan ditandai 0,75 detik, lalu dihujani panah yang melambatkan dan ditutup panah besar yang melontarkan. Keluar dari tanda untuk menghindar; tangkisan cepat jebol.', 'Shoots into the sky; the area around the foe is marked for 0.75 s, then rained on by slowing arrows and a final launching volley. Leave the mark to dodge; blocking breaks quickly.'],
+    anim: 'skyshoot', su: .25, ac: .2, re: .45, dmg: 0, spawn: 'arrowRain', ult: true, inv: true, ai: [0, 12] };
   return mv;
 }
 
@@ -305,6 +394,27 @@ export const CHARS: CharDef[] = [
     look: { h: 1, bulk: .9, sh: .95, skin: 0xe9c6a8, c1: 0x3b2d5e, c2: 0xc86bff, hair: 0xd6d9ec, style: 'glb' },
     moves: umbraMoves(),
   },
+  {
+    id: 'grikk', name: 'Grikk', elem: 'racun', price: 600, size: .74, airAtk: 2, winClip: 'Eating',
+    role: ['Pengganggu', 'Trickster'], style: ['Kecil, cepat, dan sulit dikenai: menempelkan racun lalu melompat menjauh. Pasif Racun Menumpuk: racun bertingkat 1–3 (tingkat 3 memperlambat pemulihan stamina lawan); dash lawan menurunkannya 1 tingkat.', 'Small, quick and hard to hit: applies poison, then hops away. Passive Stacking Poison: poison levels 1–3 (level 3 slows the foe\'s stamina recovery); a directional dash removes 1 level.'],
+    hp: 940, spd: 5.2, atk: 1.15, def: .9, jump: 13.5, tempo: .78, stats: [2, 4, 2, 2],
+    look: { h: .6, bulk: .7, sh: .9, skin: 0x7cc04a, c1: 0x4a5a2e, c2: 0x6b3fa0, hair: 0x1a1a14, style: 'glb' },
+    moves: grikkMoves(),
+  },
+  {
+    id: 'raka', name: 'Raka', elem: 'netral', price: 650, airJump: 9,
+    role: ['Penyerbu Lincah', 'Parkour Assassin'], style: ['Serba bisa: belati di jarak dekat, pisau lempar di jarak jauh, menyerang dari udara. Pasif Parkour: lompat ganda (tekan lompat lagi di udara) dan memantul dari dinding arena.', 'All-rounder: dagger up close, throwing knives at range, attacks from the air. Passive Parkour: double jump (press jump again mid-air) and wall bounce off the arena walls.'],
+    hp: 1040, spd: 5, atk: 1.18, def: 1, jump: 12, tempo: .88, stats: [3, 4, 3, 3],
+    look: { h: 1, bulk: .95, sh: 1, skin: 0xd09a74, c1: 0x23232b, c2: 0x9e1b2f, hair: 0x1c1612, style: 'glb' },
+    moves: rakaMoves(),
+  },
+  {
+    id: 'ulrak', name: 'Ulrak', elem: 'angin', price: 750, size: 1.1, archer: true, winClip: 'Eating',
+    role: ['Penembak Jitu', 'Marksman'], style: ['Jarak jauh: menahan lawan dengan anak panah, lalu melompat mundur saat didekati. Pasif Naluri Pemburu: anak panah +25% damage dari jarak 5 m atau lebih. Badan besar: lambat dan mudah dikenai.', "Long range: holds foes off with arrows, then leaps back when rushed. Passive Hunter's Instinct: arrows deal +25% from 5 m or more. Big body: slow and easy to hit."],
+    hp: 1200, spd: 3.9, atk: 1.12, def: 1.05, jump: 10.5, tempo: 1.05, stats: [3, 2, 4, 5],
+    look: { h: 1.12, bulk: 1.2, sh: 1.15, skin: 0x6e9a4e, c1: 0x2f5f52, c2: 0xc4c6c9, hair: 0x111111, style: 'glb' },
+    moves: ulrakMoves(),
+  },
 ];
 
 // Bos Mode Cerita: berganti elemen secara berurutan (pola yang bisa dipelajari).
@@ -371,7 +481,7 @@ export const STORY: Stage[] = [
   { opp: 'rival', arena: 'rival', level: 2, text: ['Final. Lawan yang elemennya menekan elemenmu.', 'The final. A foe whose element counters yours.'] },
   { opp: 'omnis', arena: 'magma', level: 2, text: ['Omnis, penguasa semua elemen, turun ke arena. Pelajari polanya.', 'Omnis, master of all elements, enters the arena. Learn the pattern.'] },
 ];
-export const ELEM_ARENA: Record<Elem, string> = { air: 'kuil', api: 'magma', batu: 'gunung', angin: 'awan', petir: 'menara', tumbuhan: 'hutan', netral: 'dojo', bayangan: 'dojo' };
+export const ELEM_ARENA: Record<Elem, string> = { air: 'kuil', api: 'magma', batu: 'gunung', angin: 'awan', petir: 'menara', tumbuhan: 'hutan', netral: 'dojo', bayangan: 'dojo', racun: 'dojo' };
 /** Rival final: karakter yang elemennya kuat melawan elemen pemain. */
 export function rivalOf(c: CharDef): CharDef {
   // elemen netral tidak punya penekan: rival final = Terrok, petarung jarak dekat yang paling kuat

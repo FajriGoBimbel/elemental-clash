@@ -8,7 +8,7 @@ const D = Math.PI / 180;
 const TH = .42, SH = .42, FOOT = .07, TORSO = .5, UA = .27, FA = .26;
 
 let grad: THREE.DataTexture;
-function gradient() {
+export function gradient() {
   if (!grad) {
     grad = new THREE.DataTexture(new Uint8Array([70, 70, 70, 255, 150, 150, 150, 255, 215, 215, 215, 255, 255, 255, 255, 255]), 4, 1, THREE.RGBAFormat);
     grad.minFilter = grad.magFilter = THREE.NearestFilter; grad.needsUpdate = true;
@@ -159,6 +159,31 @@ const ATK: Record<string, [number, Pose][]> = {
   // lenyap: merunduk membungkus diri dengan mantel, lalu muncul sambil menebas lebar
   vanish: atk({ lean: 34, y: -.14, aL: [70, -10, 130], aR: [70, -10, 130], lL: [64, 96, 6], lR: [16, 86, 6], twist: 0, hd: 14 },
     { aR: [80, 76, 10], aL: [-20, 40, 40], twist: -56, lean: 18, y: -.06, lL: [44, 46, 5], lR: [-34, 16, 6] }),
+  // ---- Ulrak (busur di tangan kiri, anak panah di tangan kanan) ----
+  // menembak: badan menyamping ke lawan (dada menghadap kamera), lengan busur direntang lurus ke arah lawan, tangan kanan
+  // menarik tali sampai depan dagu, lalu dilepas ke belakang
+  shoot: atk({ aL: [4, 86, 2], aR: [40, 70, 140], twist: -50, lean: 2, hdT: 50, lL: [26, 30, 5], lR: [-22, 20, 6] },
+    { aL: [4, 88, 2], aR: [-6, 100, 100], twist: -50, lean: -2, hdT: 50, lL: [24, 26, 5], lR: [-24, 16, 6] }),
+  // tembakan mundur: kaki terlipat seperti melompat ke belakang, busur tetap mengarah ke depan
+  backshot: atk({ aL: [4, 86, 2], aR: [40, 70, 140], twist: -50, lean: -8, hdT: 50, lL: [50, 90, 5], lR: [30, 80, 5] },
+    { aL: [4, 88, 2], aR: [-6, 100, 100], twist: -50, lean: -12, hdT: 50, lL: [40, 70, 5], lR: [20, 60, 5] }),
+  // tembakan udara: membidik miring ke bawah
+  airshoot: atk({ aL: [0, 48, 2], aR: [0, 60, 150], twist: -50, lean: 14, hd: 20, hdT: 50, lL: [50, 90, 5], lR: [30, 80, 5] },
+    { aL: [0, 46, 2], aR: [-6, 76, 100], twist: -50, lean: 16, hd: 22, hdT: 50, lL: [40, 80, 5], lR: [24, 70, 5] }),
+  // tembakan ke langit (Hujan Panah)
+  skyshoot: atk({ aL: [40, 140, 2], aR: [20, 120, 150], twist: -50, lean: -14, hd: -30, hdT: 40, lL: [30, 40, 5], lR: [-20, 30, 6] },
+    { aL: [40, 144, 2], aR: [10, 130, 100], twist: -50, lean: -18, hd: -34, hdT: 40, lL: [26, 30, 5], lR: [-22, 24, 6] }),
+  // ---- Grikk ----
+  // seruduk kepala: badan ditarik ke belakang lalu kepala menghantam ke depan
+  headbutt: atk({ lean: -14, hd: -20, y: -.02, aL: [20, 30, 60], aR: [20, 30, 60], lL: [30, 40, 5], lR: [-20, 30, 6] },
+    { lean: 40, hd: 30, y: -.08, twist: 0, aL: [-30, 40, 30], aR: [-30, 40, 30], lL: [50, 50, 5], lR: [-40, 10, 6] }),
+  // lompatan tikam: jongkok, melompat dengan belati diangkat tinggi, lalu menikam ke bawah
+  stabdive: [[0, P()], [.75, P({ lL: [70, 110, 6], lR: [50, 110, 6], lean: 20, y: -.1, aR: [150, 10, 60] })],
+    [1.08, P({ lL: [60, 100, 5], lR: [30, 90, 5], lean: 34, aR: [70, 6, 4], aL: [-30, 40, 40], hd: 10 })],
+    [2.05, P({ lL: [60, 100, 5], lR: [30, 90, 5], lean: 30, aR: [60, 6, 4], aL: [-30, 40, 40] })], [3, P()]],
+  // gigitan: menerkam dengan kedua tangan terentang lalu kepala menyambar
+  bite: atk({ lean: 10, y: -.12, aL: [60, 30, 90], aR: [60, 30, 90], lL: [60, 90, 6], lR: [10, 80, 6], twist: 0 },
+    { lean: 46, hd: 26, y: -.04, aL: [95, 20, 40], aR: [95, 20, 40], twist: 0, lL: [56, 46, 5], lR: [-44, 8, 6] }),
   spin: atk({ lR: [40, 90, 8], aL: [20, 50, 60], aR: [20, 50, 60], twist: -60 }, { lR: [88, 5, 12], lL: [-4, 10, 0], aL: [10, 82, 16], aR: [10, 82, 16], lean: -8, twist: 0 }),
 };
 const POSES = {
@@ -463,6 +488,12 @@ export class CharModel {
   setElem(e: Elem) { const E = ELEMS[e]; for (const m of this.glow) m.color.setHex(E.col); for (const m of this.glowAcc) m.color.setHex(E.acc); }
   flash(k: number) { for (const m of this.toon) m.emissive.setScalar(k); }
   setOutline(on: boolean) { for (const o of this.outlines) o.visible = on; }
+  /** Klip animasi bawaan model GLB (mis. 'Eating'); null = pose prosedural. Tidak berpengaruh pada model prosedural. */
+  clip(n: string | null) { if (this.glb && (!n || this.glb.hasClip(n))) this.glb.play(n); }
+  /** Raka: tudung diturunkan selama emote Tudung. */
+  hoodDown(d: boolean) { this.glb?.hoodDown(d); }
+  /** Warna kulit kehijauan saat beracun (0–1). */
+  tint(k: number) { if (k > 0) for (const m of this.toon) m.emissive.setRGB(.02 * k, .1 * k, 0); }
 
   /** Menghaluskan pose saat ini menuju target lalu menerapkannya ke rangka. */
   apply(target: Pose, dt: number, rate: number, time: number) {

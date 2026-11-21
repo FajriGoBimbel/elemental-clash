@@ -177,19 +177,31 @@ export class Bot {
       const mvs = me.def.moves;
       const opts: [string, number][] = [];
       // Langkah Bayangan (Umbra): tidak dipakai Pemula; diutamakan saat lawan sedang recovery atau menangkis
-      const tele = mvs.s1.spawn === 'shadowStep', teleOk = !tele || L.id !== 'pemula';
+      // Bom Racun (Grikk): Pemula tidak menumpuk racun dengan sengaja
+      const tele = mvs.s1.spawn === 'shadowStep', teleOk = !(tele || mvs.s1.spawn === 'poisonBomb') || L.id !== 'pemula';
       if (teleOk && me.cd1 <= 0 && dist >= mvs.s1.ai![0] && dist <= mvs.s1.ai![1]) opts.push(['s1', L.skill + (mvs.s1.grab && s.block ? 1.2 : 0) + (tele && (s.phase === 3 || s.block) ? .6 : 0)]); // bantingan: jawaban untuk lawan yang bertahan
       if (mvs.s2 && me.cd2 <= 0 && dist >= mvs.s2.ai![0] && dist <= mvs.s2.ai![1]) opts.push(['s2', L.skill]);
       if (dist > 4.5) { opts.push(['approach', aggr], ['wait', (1 - aggr) * .6]); }
       else if (dist > reach + .5) { opts.push(['approach', aggr], ['wait', (1 - aggr) * .4], ['jumpin', .07 + L.dodge * .1], ['retreat', L.arena ? .12 : .05]); }
       else { opts.push(['combo', aggr], ['guard', L.block * (L.read && me.stam < 1.5 ? .1 : .45) * (1.3 - aggr)], ['retreat', .08 + (L.elem ? .06 : 0)], ['wait', (1 - aggr) * .25]); }
       if (L.hard && dist < 6 && me.stam >= 1) opts.push(['feint', .35]);
+      if (me.def.airJump && L.id !== 'pemula' && Math.abs(me.x) > 7.6 && dist < 3) opts.push(['jumpin', .8]); // terpojok: lompat & pantul dinding
+      // peracun: lawan sudah racun tingkat 3 → jaga jarak, biarkan racun bekerja
+      if (me.elem === 'racun' && opp.poison >= 3 && dist < 3.5 && L.id !== 'pemula') opts.push(['retreat', .9]);
+      // pemanah (Ulrak): jarang mendekat; terlalu dekat → Lompat Mundur Tembak (H-L) atau mundur ke jarak tembak (bukan Pemula)
+      if (me.def.archer && L.id !== 'pemula') {
+        const room = Math.abs(me.x - to * 2.5) < edge;
+        for (const o of opts) if (o[0] === 'approach') o[1] *= dist > 4.5 ? .2 : .5;
+        if (dist < 2.6 && room) opts.push(['kite', .6]);
+        else if (dist < 4.5 && room) opts.push(['retreat', .5]);
+      }
       let tot = 0; for (const o of opts) tot += o[1];
       let r = Math.random() * tot, pick = opts[0][0];
       for (const o of opts) { r -= o[1]; if (r <= 0) { pick = o[0]; break; } }
       const th = rnd(L.think[0], L.think[1]);
       if (pick === 'combo') this.setPlan('combo', 1.2, 1 + Math.floor(Math.random() * L.combo + (blkRate > .45 && L.read ? 1 : 0)));
       else if (pick === 'approach') this.setPlan('approach', th + .3);
+      else if (pick === 'kite') { this.setPlan('combo', 1.2, 2); this.pat = 'HL'; this.presses = 2; }
       else if (pick === 'guard') { this.blockT = th; this.counter = L.punish > .5; this.setPlan('wait', th); }
       else this.setPlan(pick, pick === 'jumpin' ? .9 : th);
     }
@@ -208,7 +220,7 @@ export class Bot {
           inp.dash = true; inp.mx = to; this.setPlan('combo', 1.2); // tekanan beruntun
         }
         else if (this.presses <= 0 && can) {
-          if (me.cd1 <= 0 && dist <= me.def.moves.s1.ai![1] && dist >= me.def.moves.s1.ai![0] && !(me.def.moves.s1.spawn === 'shadowStep' && L.id === 'pemula') && Math.random() < L.skill * .5) inp.s1 = true;
+          if (me.cd1 <= 0 && dist <= me.def.moves.s1.ai![1] && dist >= me.def.moves.s1.ai![0] && !((me.def.moves.s1.spawn === 'shadowStep' || me.def.moves.s1.spawn === 'poisonBomb') && L.id === 'pemula') && Math.random() < L.skill * .5) inp.s1 = true;
           this.planT = 0;
         }
         break;
@@ -227,7 +239,10 @@ export class Bot {
         break;
       case 'jumpin':
         if (!this.jumped && can) { inp.up = true; inp.mx = to; this.jumped = true; }
-        else if (me.state === 'jump') { inp.mx = to; if ((me.vy < 2 || s.y > .4) && dist < (s.y > .4 ? reach * .9 : reach + .6) && Math.abs(s.y - me.y) < 1.6) { if (Math.random() < .35) inp.hvy = true; else inp.atk = true; } }
+        else if (me.state === 'jump') {
+          // Parkour (Raka): lompat ganda saat turun dan lawan masih jauh/di atas; memantul saat menempel dinding (bukan Pemula)
+          if (me.def.airJump && me.vy < 0 && (Math.abs(me.x) > 8.3 ? L.id !== 'pemula' : me.jumps > 0 && (dist > reach + .5 || s.y > me.y + .5)) && Math.random() < .5) { inp.up = true; break; }
+          inp.mx = to; if ((me.vy < 2 || s.y > .4) && dist < (s.y > .4 ? reach * .9 : reach + .6) && Math.abs(s.y - me.y) < 1.6) { if (Math.random() < .35) inp.hvy = true; else inp.atk = true; } }
         else if (me.state === 'attack' && me.move?.air && me.hitDone) { if (Math.random() < .25) inp.hvy = true; else inp.atk = true; }
         else if (this.jumped && can) this.setPlan('combo', .8, Math.min(2, L.combo));
         break;

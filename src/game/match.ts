@@ -4,9 +4,11 @@ import { Fighter, Input, MAX_STAM, noInput } from './fighter';
 export const W = 9;          // setengah lebar arena (dinding)
 export const RING = 7.6;     // tepi platform Puncak Awan
 export const ROUND_TIME = 60;
+/** jarak minimum Naluri Pemburu (Ulrak) */
+export const FAR = 5;
 
 /** unblock = menembus tangkisan tanpa syarat (pamungkas Umbra) */
-export interface HitSpec { unblock?: boolean; grab?: boolean; pin?: boolean; dmg: number; kb?: [number, number]; stun?: number; launch?: boolean; strong?: boolean; fx?: StatusFx; ult?: boolean; soft?: boolean; otg?: boolean; heavy?: boolean; crush?: boolean; drain?: number }
+export interface HitSpec { halfBlock?: boolean; unblock?: boolean; grab?: boolean; pin?: boolean; dmg: number; kb?: [number, number]; stun?: number; launch?: boolean; strong?: boolean; fx?: StatusFx; ult?: boolean; soft?: boolean; otg?: boolean; heavy?: boolean; crush?: boolean; drain?: number }
 export interface Ent extends HitSpec {
   id: number; kind: 'proj' | 'zone'; vis: string; owner: Fighter | null; elem: Elem | null;
   x: number; y: number; vx: number; vy: number; g?: number; w: number; h: number; // zone: y..y+h ; proj: pusat y, tinggi h
@@ -14,6 +16,10 @@ export interface Ent extends HitSpec {
   tick?: number; pull?: number; final?: HitSpec; onlyGround?: boolean; trap?: boolean; pushOnly?: number;
   hitAt: number[]; dir: number;
   /** golem pemanggilan: `cd` jeda antar hantaman, `swing` sisa ancang-ancang, `sl` penghitung hantaman, `hurt` penghitung kena (untuk animasi), `gseq` seq serangan terakhir yang mengenainya */
+  /** `then` = zona yang muncul saat proyektil berakhir (bom racun → awan); `edge` = hilang di tepi arena (minion) */
+  then?: string; edge?: boolean;
+  /** anak panah Ulrak: +25% damage bila kena dari jarak ≥ FAR m dari pemiliknya (Naluri Pemburu) */
+  far?: boolean;
   golem?: boolean; cd?: number; swing?: number; sl?: number; hp?: number; hpMax?: number; hurt?: number; gseq?: number;
 }
 export interface Pillar { x: number; hp: number }
@@ -37,6 +43,8 @@ export class Match {
     this.startRound();
   }
   get ringOut() { return this.arena.id === 'awan' && !this.pure; }
+  /** batas gerak: dinding, atau tepi platform di Puncak Awan */
+  get edge() { return this.ringOut ? RING : W; }
   ev(e: Ev) { this.events.push(e); }
 
   startRound() {
@@ -106,7 +114,7 @@ export class Match {
     // petarung yang terbaring tidak ikut terdorong (bisa dilewati)
     const thru = (f: Fighter) => f.state === 'attack' && !!f.move?.pass && f.mt < f.su + f.ac + f.re * .3;
     if (Math.abs(a.y - b.y) < 1.2 && a.alive && b.alive && a.state !== 'down' && b.state !== 'down' && !thru(a) && !thru(b)) {
-      const dx = b.x - a.x, min = .85;
+      const dx = b.x - a.x, min = .425 * ((a.def.size ?? 1) * .5 + .5) + .425 * ((b.def.size ?? 1) * .5 + .5); // karakter kecil sedikit lebih ramping
       if (Math.abs(dx) < min) { const p = (min - Math.abs(dx)) / 2 * (dx >= 0 ? 1 : -1); a.x -= p; b.x += p; }
     }
     for (const f of this.f) {
@@ -142,6 +150,8 @@ export class Match {
     // pukulan udara yang kena menahan penyerang sebentar di udara agar kombo udara tersambung
     if (this.applyHit(att, def, mv, att.x)) {
       if (mv.air) att.vy = Math.max(att.vy, 5);
+      if (mv.bounce) { att.vy = mv.bounce; att.y = Math.max(att.y, .05); att.move = null; att.state = 'jump'; att.st = 0; att.airUsed = false; if (att.def.airJump) att.jumps = 1; } // Injak Tikam: memantul ke udara
+      if (mv.recoil && !mv.multi && Math.abs(att.x - att.face) < this.edge - .5) att.push = -att.face * mv.recoil; // Tembakan Dekat: terhentak mundur (tidak sampai keluar ring)
       if (mv.sub) this.submission(att, def);
       if (mv.throw) this.hurl(att, def, mv.throw);
     }
@@ -186,10 +196,14 @@ export class Match {
     // pasif Tikam Belakang: penyerang berada di sisi punggung lawan (atau baru teleport), bukan pamungkas
     const back = !!att?.def.backstab && !s.ult && def.state !== 'down' && ((att.x - def.x) * def.face < 0 || att.ambush > 0);
     if (back) { dmg *= 1.2; att!.ambush = 0; }
+    // tanda pisau (Raka): serangan berikutnya +15% lalu tanda hilang (pisau yang menandai tidak memakai tandanya sendiri)
+    const marked = !!att && def.mark > 0 && !s.fx?.mark;
+    if (marked) { dmg *= 1.15; def.mark = 0; this.ev({ t: 'markHit', f: def, x: def.x, y: def.y + 1.1 }); }
     if (blocking) {
       const cost = s.ult || s.heavy ? 2 : 1; // Heavy menembus tangkisan: kuras 2 stamina
       def.stamWait = 1;
-      if (def.stam < cost || s.crush) { // stamina habis atau pukulan charged: tangkisan jebol
+      if (s.halfBlock) { dmg *= .5; kind = 'block'; def.stam = Math.max(0, def.stam - cost); def.lock = .3; def.push = dir * 6; def.comboN = 0; } // Serangan Atap: ditangkis tetap separuh
+      else if (def.stam < cost || s.crush) { // stamina habis atau pukulan charged: tangkisan jebol
         def.stam = 0; dmg *= .35; kind = 'break'; def.setHit(1.0, dir * 3, 0, false);
       } else {
         def.stam -= cost; dmg *= .15; kind = 'block'; def.lock = .2; def.push = dir * (4 + kb[0] * .3); def.comboN = 0;
@@ -215,7 +229,7 @@ export class Match {
     this.hitstop = Math.max(this.hitstop, kind === 'block' ? .03 : s.ult ? .1 : fin ? .13 : (s.strong ? .085 : .045) + Math.min(5, def.comboN - 1) * .006);
     if (fin) this.slowmo = Math.max(this.slowmo, .18);
     if (back && kind !== 'block') this.ev({ t: 'backstab', f: att, x: def.x, y: def.y + 1.2 });
-    this.ev({ t: 'hit', kind, x: def.x - dir * .25, y: def.y + (def.state === 'crouch' ? .7 : 1.15), dir, strong: !!s.strong || !!s.ult, adv: kind === 'block' ? 0 : adv, elem: att ? att.elem : null, att, def, dmg, fx: s.fx, fin, n: def.comboN });
+    this.ev({ t: 'hit', kind, x: def.x - dir * .25, y: def.y + (def.state === 'crouch' ? .7 : 1.15) * (def.def.size ?? 1), dir, strong: !!s.strong || !!s.ult, adv: kind === 'block' ? 0 : adv, elem: att ? att.elem : null, att, def, dmg, fx: s.fx, fin, n: def.comboN });
     if (def.hp <= 0) this.ko(def, dir);
     return true;
   }
@@ -224,6 +238,8 @@ export class Match {
     if (fx.burn) { f.burn = Math.max(f.burn, fx.burn); }
     if (fx.slow) f.slow = Math.max(f.slow, fx.slow);
     if (fx.root) f.root = Math.max(f.root, fx.root);
+    if (fx.mark) { f.mark = fx.mark; this.ev({ t: 'marked', f }); }
+    if (fx.poison) { f.poison = Math.min(3, f.poison + fx.poison); f.poisonT = 4; if (f.poisonTick <= 0) f.poisonTick = .5; this.ev({ t: 'poison', f, n: f.poison }); } // durasi diperbarui tiap tingkat bertambah
     if (fx.bleed) { if (f.bleed <= 0) f.bleedTick = .5; f.bleed = Math.max(f.bleed, fx.bleed); } // tidak menumpuk
   }
 
@@ -295,6 +311,31 @@ export class Match {
         for (let i = 0; i < 5; i++) this.sched.push({ t: i * .32, fn: () => Z({ vis: 'strike', x: o.x, w: 1.6, h: 8, dmg: 62, kb: [1, 0], stun: .4, fx: { shock: .25 }, delay: .28, ult: i === 0, strong: true }) });
         break;
       case 'trap': Z({ vis: 'trap', x: Math.max(-W + 1, Math.min(W - 1, f.x + dir * 3.2)), w: 1.3, h: .8, dmg: 40, kb: [0, 0], stun: .25, fx: { root: 1.5 }, delay: .4, life: 7, trap: true, onlyGround: true }); break;
+      // Grikk: botol melengkung ±4 m, pecah menjadi awan racun
+      case 'poisonBomb': P({ vis: 'flask', x: f.x + dir * .5, y: 1.3, vx: 6.2 * dir, vy: 6.5, g: 17, w: .45, h: .45, dmg: 18, kb: [1, 0], stun: .3, fx: { poison: 1 }, life: 3, then: 'cloud' }); break;
+      // Gerombolan Goblin: 5 minion berlari dari belakang Grikk menyeberangi arena (tiap minion kena sekali)
+      case 'horde': for (let i = 0; i < 5; i++) this.sched.push({ t: i * .14, fn: () => { if (this.phase === 'fight') P({ vis: 'goblin', x: Math.max(-W + .8, Math.min(W - .8, f.x - dir * (1 + (i % 2) * .4))), y: .5, vx: 14 * dir, w: .7, h: 1, dmg: 34, kb: [1.5, 0], stun: .35, fx: { poison: 1 }, ult: true, pierce: true, edge: true, life: 2 }); } }); break;
+      // Raka: pisau lurus sangat cepat yang menandai lawan
+      // Ulrak: anak panah lurus cepat setinggi dada (lawan yang menunduk lolos), dan versi miring ke bawah dari udara
+      case 'arrow': P({ vis: 'arrow', x: f.x + dir * .8, y: f.y + 1.3, vx: 21 * dir, w: .6, h: .25, dmg: 56, kb: [3, 0], stun: .32, life: 1.2, far: true }); break;
+      case 'diveArrow': P({ vis: 'arrow', x: f.x + dir * .5, y: f.y + 1, vx: 15 * dir, vy: -12, w: .6, h: .4, dmg: 50, kb: [3, 4], stun: .35, life: 1, far: true }); break;
+      // Hujan Panah: area di posisi lawan ditandai 0,75 dtk, lalu panah beruntun (melambatkan, menguras 2 stamina bila ditangkis) + panah besar penutup
+      case 'arrowRain': {
+        const lim = (this.ringOut ? RING : W) - 1.6, tx = Math.max(-lim, Math.min(lim, o.x));
+        Z({ vis: 'rain', x: tx, w: 4.4, h: 8, dmg: 30, kb: [0, 0], stun: .32, fx: { slow: .8 }, tick: .15, delay: .75, life: 1, ult: true, heavy: true,
+          final: { dmg: 100, kb: [3, 10], launch: true, ult: true, strong: true, heavy: true } });
+        break;
+      }
+      case 'knife': P({ vis: 'knife', x: f.x + dir * .6, y: f.y + 1.2, vx: 24 * dir, w: .45, h: .3, dmg: 22, kb: [1.5, 0], stun: .25, fx: { mark: 3 }, life: 1 }); break;
+      // Serangan Atap: melompat keluar layar (tak terlihat & kebal), titik jatuh ditandai di bawah lawan 0,8 dtk, lalu mendarat
+      case 'rooftop': {
+        const lim = this.ringOut ? RING - .5 : W - .6, tx = Math.max(-lim, Math.min(lim, o.x));
+        f.vy = 22; f.y = Math.max(f.y, .05); f.inv = Math.max(f.inv, 1.4);
+        this.sched.push({ t: .25, fn: () => { f.cloak = .6; f.held = .55; f.y = 7; f.vy = 0; } });
+        Z({ vis: 'roof', x: tx, w: 1.8, h: 3, dmg: 230, kb: [4, 11], stun: .5, launch: true, strong: true, ult: true, halfBlock: true, delay: .8, life: .12 });
+        this.sched.push({ t: .78, fn: () => { f.held = 0; f.cloak = 0; f.x = tx - f.face * .2; f.y = 1.2; f.vy = -24; this.ev({ t: 'roofLand', f, x: tx }); } });
+        break;
+      }
       case 'blink': this.blink(f, o); break;
       case 'shadowStep': if (Math.abs(o.x - f.x) <= 5.2 && this.blink(f, o)) { f.ambush = 1; f.inv = Math.max(f.inv, .25); } else this.ev({ t: 'blinkFail', f }); break;
       case 'thousand': this.thousand(f, o); break;
@@ -365,7 +406,7 @@ export class Match {
       if (e.golem) { this.golemStep(e, dt); continue; }
       if (e.kind === 'proj') {
         e.vy -= (e.g || 0) * dt; e.x += (e.vx + this.wind * .5) * dt; e.y += e.vy * dt;
-        if (Math.abs(e.x) > W + 4 || (e.g && e.y < .3)) { e.dead = true; if (e.g) this.ev({ t: 'entEnd', e }); }
+        if (Math.abs(e.x) > W + 4 || ((e.g || e.vy < 0) && e.y < .3) || (e.edge && Math.abs(e.x) > (this.ringOut ? RING : W) - .3)) { e.dead = true; if (e.g || e.edge || e.vy < 0) this.ev({ t: 'entEnd', e }); }
         for (const p of this.pillars) if (p.hp > 0 && !e.pushOnly && !e.ult && Math.abs(e.x - p.x) < .5 + e.w / 2 && e.y < 2.8) {
           e.dead = true; this.hurtPillar(p, e.dmg); this.ev({ t: 'entEnd', e });
         }
@@ -383,7 +424,10 @@ export class Match {
         if (e.onlyGround && !f.grounded) continue;
         if (e.pushOnly) { if (f.alive && f.state !== 'down') f.push = e.pushOnly; e.hitAt[f.idx] = e.t; this.ev({ t: 'pushed', f }); continue; }
         const src = e.kind === 'proj' ? e.x - Math.sign(e.vx) * 2 : e.owner ? e.owner.x : e.x;
-        const ok = this.applyHit(e.owner, f, e, src);
+        // Naluri Pemburu: jarak dihitung dari posisi pemanah saat panah mengenai lawan
+        const far = !!e.far && !!e.owner && Math.abs(e.owner.x - f.x) >= FAR;
+        const ok = this.applyHit(e.owner, f, far ? { ...e, dmg: e.dmg * 1.25 } : e, src);
+        if (ok && far) this.ev({ t: 'farShot', f, x: f.x, y: f.y + 1.6 });
         e.hitAt[f.idx] = e.t;
         if (ok && ((e.kind === 'proj' && !e.pierce) || e.trap)) { e.dead = true; this.ev({ t: 'entEnd', e }); }
         if (this.phase !== 'fight') return;
@@ -399,7 +443,12 @@ export class Match {
         if (this.phase !== 'fight') return;
       }
     }
+    for (const e of this.ents) if (e.dead && e.then && e.owner && this.phase === 'fight') { const t = e.then; e.then = undefined; this.spawnAt(t, e.owner, Math.max(-W + 1, Math.min(W - 1, e.x))); }
     this.ents = this.ents.filter(e => !e.dead);
+  }
+  /** Zona susulan di titik tertentu (mis. awan racun saat botol pecah). */
+  private spawnAt(key: string, f: Fighter, x: number) {
+    if (key === 'cloud') this.add({ kind: 'zone', vis: 'cloud', owner: f, elem: f.elem, dir: f.face, x, w: 2.6, h: 2.2, dmg: 0, soft: true, fx: { poison: 1 }, tick: 1, life: 2.5 });
   }
 
   private updateArena(dt: number) {

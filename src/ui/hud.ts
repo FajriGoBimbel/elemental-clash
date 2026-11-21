@@ -39,6 +39,10 @@ export class Hud {
       if (f.burn > 0) st.push(`<span style="color:#ff9a4a">${T('Terbakar', 'Burn')}</span>`);
       if (f.slow > 0) st.push(`<span style="color:#7ee0a0">${T('Lambat', 'Slow')}</span>`);
       if (f.root > 0) st.push(`<span style="color:#c9a36a">${T('Terikat', 'Rooted')}</span>`);
+      if (f.mark > 0) st.push(`<span style="color:#ff6b7a">${T('Ditandai', 'Marked')}</span>`);
+      if (f.bleed > 0) st.push(`<span style="color:#ff5a6e">${T('Berdarah', 'Bleed')}</span>`);
+      // racun bertingkat: titik 1–3 (bentuk, bukan hanya warna, agar terbaca di mode buta warna)
+      if (f.poison > 0) st.push(`<span class="psn" style="color:#c4ec4a">${T('Racun', 'Poison')} ${'●'.repeat(f.poison)}${'○'.repeat(3 - f.poison)}</span>`);
       const s = st.join(''), se = $('.sts', p); if (se.innerHTML !== s) se.innerHTML = s;
       el.querySelectorAll(`.w${i} b`).forEach((b, k) => b.classList.toggle('on', m.wins[i] > k));
       if (this.comboT[i] > 0) { this.comboT[i] -= dt; if (this.comboT[i] <= 0) $(i ? '.combo.r' : '.combo.l', el).classList.remove('show'); }

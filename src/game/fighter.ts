@@ -1,5 +1,7 @@
 import { EMOTES, type CharDef, type Move, type Elem } from '../data';
 import type { Match } from './match';
+/** batas gerak di arena berdinding (sama dengan Match.bounds: W − 0,45) */
+const W_LIM = 9 - .45;
 
 export interface Input { mx: number; up: boolean; down: boolean; atk: boolean; hvy: boolean; s1: boolean; block: boolean; dash: boolean; ult: boolean; /** nomor emote yang dipilih (0 = tidak ada) */ emote: number; atkHold: boolean; hvyHold: boolean }
 export const noInput = (): Input => ({ mx: 0, up: false, down: false, atk: false, hvy: false, s1: false, block: false, dash: false, ult: false, emote: 0, atkHold: false, hvyHold: false });
@@ -9,6 +11,8 @@ const G = 32;
 export const MAX_STAM = 3;
 /** pemulihan stamina per detik (penuh dalam ±5 dtk) dan biaya dash saat terhuyung (combo breaker) */
 const STAM_REGEN = .6, BREAK_COST = 2;
+/** damage racun per tick (0,5 dtk) per tingkat: tingkat 3 selama 4 dtk (7 tick) ≈ 65 */
+export const POISON_TICK = 3.1;
 
 export class Fighter {
   x = 0; y = 0; vx = 0; vy = 0; push = 0; face = 1;
@@ -24,6 +28,10 @@ export class Fighter {
   cd1 = 0; cd2 = 0; burn = 0; burnTick = 0; slow = 0; root = 0; inv = 0; lock = 0; stunT = 0;
   /** Umbra: bleed = sisa berdarah, ambush = sisa waktu serangan berikut dihitung Tikam Belakang, cloak = tak terlihat (pamungkas) */
   bleed = 0; bleedTick = 0; ambush = 0; cloak = 0;
+  /** Grikk: tingkat racun 0–3, sisa durasinya, penghitung tick; airBonus = sisa serangan udara tambahan dalam lompatan ini */
+  poison = 0; poisonT = 0; poisonTick = 0; airBonus = 0;
+  /** Raka: mark = sisa tanda pisau; jumps = sisa lompat ganda; upPrev = tombol atas frame sebelumnya (deteksi tekan) */
+  mark = 0; jumps = 0; private upPrev = false;
   emo = 1; landed = false; airUsed = false; dashDir = 1; comboN = 0; hitSeq = 0; chargeT = 0;
   private blkPrev = false;
   elem: Elem;
@@ -35,7 +43,7 @@ export class Fighter {
     this.x = x; this.y = 0; this.vx = this.vy = this.push = 0; this.face = face; this.hp = this.def.hp;
     this.stam = MAX_STAM; this.stamWait = 0; this.state = 'idle'; this.st = 0; this.move = null;
     this.cd1 = this.cd2 = this.burn = this.slow = this.root = this.inv = this.lock = this.held = 0; this.comboN = 0;
-    this.bleed = this.ambush = this.cloak = 0;
+    this.bleed = this.ambush = this.cloak = 0; this.poison = this.poisonT = 0; this.mark = this.jumps = 0;
     this.buf = { atk: 0, hvy: 0, s1: 0, dash: 0, ult: 0, emote: 0 };
   }
   get grounded() { return this.y <= 0.001; }
@@ -43,7 +51,8 @@ export class Fighter {
   get alive() { return this.state !== 'ko' && this.state !== 'fall'; }
   /** 0 tidak menyerang, 1 startup, 2 aktif, 3 recovery */
   get phase() { return this.state !== 'attack' ? 0 : this.mt < this.su ? 1 : this.mt < this.su + this.ac ? 2 : 3; }
-  get hurtH() { return this.state === 'crouch' ? 1.05 : this.state === 'down' || this.state === 'ko' ? .6 : 1.7; }
+  /** tinggi area kena; karakter kecil (size < 1) ikut lebih pendek */
+  get hurtH() { return (this.state === 'attack' && !!this.move?.slide && this.mt < this.su + this.ac + this.re * .5 ? .65 : this.state === 'crouch' ? 1.05 : this.state === 'down' || this.state === 'ko' ? .6 : 1.7) * (this.def.size ?? 1); }
 
   startMove(mv: Move, m: Match) {
     this.state = 'attack'; this.st = 0; this.move = mv; this.mt = 0; this.chargeT = 0; this.hitDone = false; this.spawned = false; this.multiT = 0; this.seq++;
@@ -80,6 +89,7 @@ export class Fighter {
     this.buf.dash = 0; this.stam -= cost; this.stamWait = 1; this.state = 'dash'; this.st = 0; this.move = null;
     this.dashDir = dir; this.inv = Math.max(this.inv, wake ? (dir ? .3 : .5) : dir ? .16 : .3);
     if (wake) this.comboN = 0;
+    if (dir && this.poison > 0) { this.poison--; if (!this.poison) this.poisonT = 0; m.ev({ t: 'cleanse', f: this }); } // penangkal racun: dash berarah
     m.ev({ t: 'dash', f: this }); return true;
   }
 
@@ -100,9 +110,16 @@ export class Fighter {
       this.bleed -= dt; this.bleedTick -= dt;
       if (this.bleedTick <= 0) { this.bleedTick = .5; m.dot(this, 6, true); }
     }
-    this.ambush = Math.max(0, this.ambush - dt); this.cloak = Math.max(0, this.cloak - dt);
+    this.ambush = Math.max(0, this.ambush - dt); this.cloak = Math.max(0, this.cloak - dt); this.mark = Math.max(0, this.mark - dt);
+    const upTap = inp.up && !this.upPrev; this.upPrev = inp.up;
+    // racun bertingkat: damage tiap 0,5 dtk sebanding tingkat; habis waktunya = hilang semua
+    if (this.poison > 0) {
+      this.poisonT -= dt; this.poisonTick -= dt;
+      if (this.poisonT <= 0) this.poison = 0;
+      else if (this.poisonTick <= 0 && this.alive) { this.poisonTick = .5; m.dot(this, POISON_TICK * this.poison, true); }
+    }
     if (d.regen && this.alive && this.hp > 0) this.hp = Math.min(d.hp, this.hp + d.hp * d.regen * dt);
-    if (this.stamWait > 0) this.stamWait -= dt; else this.stam = Math.min(MAX_STAM, this.stam + dt * STAM_REGEN);
+    if (this.stamWait > 0) this.stamWait -= dt; else this.stam = Math.min(MAX_STAM, this.stam + dt * STAM_REGEN * (this.poison >= 3 ? .5 : 1)); // racun tingkat 3: pemulihan separuh
     if (inp.emote) this.emo = inp.emote;
     for (const k of ['atk', 'hvy', 's1', 'dash', 'ult', 'emote'] as const) b[k] = inp[k] ? .16 : b[k] - dt;
     const blkTap = inp.block && !this.blkPrev; this.blkPrev = inp.block;
@@ -123,7 +140,7 @@ export class Fighter {
         if (b.emote > 0 && this.grounded) { b.emote = 0; this.state = 'emote'; this.st = 0; this.vx = 0; m.ev({ t: 'emote', f: this }); break; }
         if (inp.block) { this.state = 'block'; this.vx = 0; }
         else if (inp.up && this.root <= 0) {
-          this.state = 'jump'; this.st = 0; this.vy = d.jump; this.y = .01; this.vx = inp.mx * spd * .95; this.airUsed = false;
+          this.state = 'jump'; this.st = 0; this.vy = d.jump; this.y = .01; this.vx = inp.mx * spd * .95; this.airUsed = false; this.airBonus = (d.airAtk ?? 1) - 1; this.jumps = d.airJump ? 1 : 0;
           m.ev({ t: 'jump', f: this });
         }
         else if (inp.down) { this.state = 'crouch'; this.vx = 0; }
@@ -135,7 +152,15 @@ export class Fighter {
       case 'jump':
         // kendali di udara: arah kiri/kanan mengarahkan lompatan secara bertahap (tidak bisa berbalik seketika)
         if (Math.abs(inp.mx) > .2 && this.root <= 0) this.vx += (inp.mx * spd * .95 - this.vx) * Math.min(1, dt * 7);
-        if ((b.atk > 0 || b.hvy > 0) && !this.airUsed) {
+        // Parkour (Raka): menyentuh dinding + tekan lompat = memantul & jatah lompat ganda terisi; di udara = lompat ganda
+        if (d.airJump && upTap && this.st > .08) {
+          const lim = W_LIM, wall = !m.ringOut && Math.abs(this.x) >= lim - .12;
+          if (wall) { this.vx = -Math.sign(this.x) * 7.5; this.vy = d.jump * .95; this.face = -Math.sign(this.x); this.jumps = 1; this.airUsed = false; this.st = 0; m.ev({ t: 'wallJump', f: this }); }
+          else if (this.jumps > 0) { this.jumps--; this.vy = d.airJump; this.vx = Math.abs(inp.mx) > .2 ? inp.mx * spd : this.vx; this.airUsed = false; this.airBonus = (d.airAtk ?? 1) - 1; this.st = 0; m.ev({ t: 'airJump', f: this }); }
+        }
+        if (b.s1 > 0 && d.moves.s1.air && this.cd1 <= 0) { b.s1 = 0; this.cd1 = d.moves.s1.cd!; this.face = opp.x >= this.x ? 1 : -1; this.startMove(d.moves.s1, m); break; } // pisau lempar di udara
+        if ((b.atk > 0 || b.hvy > 0) && (!this.airUsed || this.airBonus > 0)) {
+          if (this.airUsed) this.airBonus--;
           const k = b.hvy > 0 ? 'hvAir' : 'air'; b.atk = b.hvy = 0; this.airUsed = true; this.face = opp.x >= this.x ? 1 : -1; this.startMove(d.moves[k], m);
         }
         break;
@@ -160,9 +185,11 @@ export class Fighter {
         const total = this.su + this.ac + this.re;
         if (mv.lunge && this.mt >= this.su * .5 && this.mt < this.su + this.ac && !(mv.pin && this.hitDone)) this.vx = this.face * mv.lunge * (this.root > 0 ? 0 : 1);
         else if (this.grounded) this.vx = 0;
+        // lompatan mundur (Lompat Mundur Tembak) tidak boleh membawa keluar platform Puncak Awan
+        if (mv.lunge && mv.lunge < 0 && m.ringOut && Math.sign(this.vx) === Math.sign(this.x) && Math.abs(this.x) > m.edge - 1.3) this.vx = 0;
         if (!this.spawned && this.mt >= this.su) {
           this.spawned = true; if (mv.spawn) m.spawn(mv.spawn, this, opp);
-          if (mv.hop) { this.vy = mv.hop; this.y = Math.max(this.y, .01); this.airUsed = false; } // boleh menyerang lagi di udara
+          if (mv.hop) { this.vy = mv.hop; this.y = Math.max(this.y, .01); this.airUsed = false; this.airBonus = (d.airAtk ?? 1) - 1; if (d.airJump) this.jumps = 1; } // boleh menyerang lagi di udara
         }
         // kombo: tombol yang ditekan memilih cabang berikutnya (lihat daftar kombo di data.ts).
         // Gerakan Heavy menunggu 30% recovery bila kena (50% bila meleset) agar ritmenya terasa lebih berat dari Light.

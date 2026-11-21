@@ -3,12 +3,21 @@ import * as THREE from 'three';
 import { ELEMS, Elem } from '../data';
 import { Fighter } from '../game/fighter';
 import { Match, Ent, Ev, W } from '../game/match';
-import { CharModel, P, poseFor, AnimCtx } from './character';
+import { CharModel, P, poseFor, AnimCtx, gradient } from './character';
+import { makeMinion } from './glbrig';
 import { ArenaView, buildArena } from './arenas';
 import type { Stage } from './stage';
 import type { FX } from './fx';
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+/** Anak panah Ulrak (proyektil & Hujan Panah): batang kayu, mata baja, bulu mint; menunjuk ke +X lokal. */
+function arrowMesh(k = 1) {
+  const A = new THREE.Group();
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.018, .018, .8, 5), new THREE.MeshBasicMaterial({ color: 0x8a5a2b })); shaft.rotation.z = Math.PI / 2; A.add(shaft);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(.05, .16, 4), new THREE.MeshBasicMaterial({ color: 0xe8ecf4 })); tip.rotation.z = -Math.PI / 2; tip.position.x = .46; A.add(tip);
+  for (const s of [-1, 1]) { const fl = new THREE.Mesh(new THREE.PlaneGeometry(.18, .07), new THREE.MeshBasicMaterial({ color: ELEMS.angin.col, side: THREE.DoubleSide })); fl.position.set(-.34, s * .035, 0); A.add(fl); }
+  A.scale.setScalar(k); return A;
+}
 const V = new THREE.Vector3();
 const LASH_N = 26, LASH_GEO = new THREE.SphereGeometry(1, 10, 8);
 /** Model golem hutan menghadap +z (seperti model petarung, diputar 3/4 ke arah lawan): badan batu berlumut, mata bercahaya; lengan berporos di bahu (diayun saat menghantam). */
@@ -40,7 +49,7 @@ const ROCK_MATS = [0x6b5440, 0x8a6a4a].map(color => new THREE.MeshLambertMateria
 
 class FighterView {
   model: CharModel; shadow: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>; target = P(); yaw: number; flashT = 0; walkPh = 0; lastX: number; lastHit = 0; alt = false;
-  aura: THREE.Mesh; auraOn = false; hitJ = 0; hitK = 0; lash = new THREE.Group(); reveal = 0;
+  aura: THREE.Mesh; auraOn = false; hitJ = 0; hitK = 0; lash = new THREE.Group(); reveal = 0; tinted = false;
   private ctx: AnimCtx = { state: 'idle', u: 0, st: 0, t: 0, vy: 0, walkPh: 0, back: false, landed: false, alt: false };
   constructor(public f: Fighter, par: THREE.Group, alt = false) {
     this.model = new CharModel(f.def, f.elem, alt);
@@ -128,6 +137,14 @@ class FighterView {
       if (Math.random() < .7) fx.one(tx, ty, 0, f.face * rnd(.5, 2), rnd(0, 2), rnd(-.5, .5), .35, .1, ELEMS[f.elem].acc, 6);
     }
     if (f.burn > 0 && Math.random() < .7) fx.one(f.x + rnd(-.3, .3), cy + rnd(-.6, .5), .2, rnd(-.3, .3), rnd(1, 2.2), 0, .4, .2, Math.random() < .5 ? 0xff5a1f : 0xffd23a, -1);
+    // racun: gelembung hijau naik (makin banyak makin tinggi tingkatnya) dan kulit kehijauan
+    if (f.poison > 0) { if (Math.random() < .25 * f.poison) fx.one(f.x + rnd(-.3, .3), f.y + rnd(.2, f.hurtH), .25, rnd(-.2, .2), rnd(.4, 1.1), 0, .7, rnd(.05, .1), Math.random() < .3 ? ELEMS.racun.acc : ELEMS.racun.col, -.4, true); if (this.flashT <= 0) md.tint(f.poison / 3); this.tinted = true; }
+    else if (this.tinted) { this.tinted = false; md.flash(0); }
+    // klip bawaan GLB (Grikk: Ngemil) untuk pose menang & emote
+    if (f.def.airJump) md.hoodDown(f.state === 'emote' && f.st > .35 && f.st < 1.9); // Raka: emote Tudung
+    // tanda pisau: bidikan merah berputar di atas kepala
+    if (f.mark > 0 && Math.random() < .6) { const a = t * 6 + rnd(0, .3); fx.one(f.x + Math.cos(a) * .35, f.y + f.hurtH + .35 + Math.sin(a) * .12, .3, 0, 0, 0, .25, .07, 0xff3b4e, 0, false, 0); }
+    if (f.def.winClip) md.clip(f.state === 'win' || f.state === 'emote' ? f.def.winClip : null);
     if (f.bleed > 0 && Math.random() < .5) fx.one(f.x + rnd(-.25, .25), cy + rnd(-.3, .4), .25, rnd(-.6, .6), rnd(0, 1.2), 0, .5, .07, Math.random() < .7 ? 0xc0102c : 0x6a0a1e, 9, true); // berdarah: tetesan jatuh
     // tusukan kilat: bayangan sisa (afterimage) memanjang di belakang selama menerjang
     if (lmv?.vis === 'flashThrust' && f.mt >= f.su * .5 && f.mt < f.su + f.ac) for (let i = 0; i < 4; i++) fx.one(f.x - f.face * rnd(0, 1.2), f.y + rnd(.3, 1.7), rnd(-.2, .2), -f.face * rnd(1, 3), 0, 0, .3, rnd(.12, .2), i % 2 ? ELEMS.bayangan.acc : 0x2a1f44, 0, true);
@@ -243,6 +260,53 @@ export class FightView {
       case 'static': return { upd: () => { if (Math.random() < .55) { const x = e.x + rnd(-e.w / 2, e.w / 2); fx.bolt(x, rnd(1.6, 2.6), 0, rnd(-.4, .4), ELEMS.petir.acc, .1, .03); } if (Math.random() < .3) fx.ring(e.x, .05, 0, ELEMS.petir.acc, .3, e.w / 2, .2); for (let i = 0; i < 2; i++) fx.one(e.x + rnd(-1.8, 1.8), rnd(0, 2.4), rnd(-.5, .5), rnd(-3, 3), rnd(-3, 3), 0, .12, .1, 0xffffff, 0, false, 6); this.shake = Math.max(this.shake, .08); },
         end: () => { fx.flash(e.x, 1.1, .3, ELEMS.petir.acc, 1.4, .2); fx.ring(e.x, 1.1, .2, ELEMS.petir.acc, .3, 2.6, .3, false, .08); fx.burst(e.x, 1.1, .3, 40, ELEMS.petir.acc, 12, .25, .12, { drag: 5 }); for (let i = 0; i < 4; i++) fx.bolt(e.x + rnd(-1.5, 1.5), 3, 0, 0, ELEMS.petir.col, .18, .06); this.shake = Math.max(this.shake, .45); this.av.flashLight = .6; } };
       case 'snare': return { fire: () => { this.roots(e.x, e.w, 7, 1.3, 1.6); fx.ring(e.x, .05, 0, 0x58d68a, .3, 1.6, .35); } };
+      case 'flask': { // botol racun berputar di udara
+        const b = new THREE.Mesh(new THREE.SphereGeometry(.13, 10, 8), new THREE.MeshToonMaterial({ color: 0xd8ff3a, emissive: 0x4a6a10 })); b.scale.set(1, 1.25, 1); g.add(b);
+        const c = new THREE.Mesh(new THREE.CylinderGeometry(.04, .05, .12, 8), new THREE.MeshToonMaterial({ color: 0x6b4a2a })); c.position.y = .2; b.add(c); this.group.add(g);
+        return { o: g, upd: (_, dt) => { g.position.set(e.x, e.y, 0); b.rotation.z -= e.dir * dt * 12; if (Math.random() < .5) fx.one(e.x, e.y, 0, rnd(-.3, .3), rnd(-.2, .4), 0, .4, .07, ELEMS.racun.col, 2, true); },
+          end: () => { fx.burst(e.x, Math.max(.3, e.y), .2, 18, 0xeaffc0, 6, .3, .06, { g: 14, solid: true }); fx.burst(e.x, .4, .2, 26, ELEMS.racun.col, 3, .8, .2, { up: 1.5, solid: true }); fx.ring(e.x, .05, 0, ELEMS.racun.col, .3, 1.4, .35); } };
+      }
+      case 'knife': { // pisau berputar cepat dengan jejak putih
+        const k = new THREE.Mesh(new THREE.ConeGeometry(.05, .4, 4), new THREE.MeshBasicMaterial({ color: 0xe8ecf4 })); k.rotation.z = -(e.dir || 1) * Math.PI / 2; g.add(k); this.group.add(g);
+        return { o: g, upd: () => { g.position.set(e.x, e.y, 0); for (let i = 0; i < 2; i++) fx.one(e.x - e.dir * rnd(0, .6), e.y + rnd(-.03, .03), 0, -e.dir * 2, 0, 0, .15, .05, i ? 0xffffff : 0xff3b4e, 0, false, 4); },
+          end: () => fx.burst(e.x, e.y, .2, 10, 0xffffff, 5, .2, .06, { drag: 5 }) };
+      }
+      case 'arrow': { // anak panah Ulrak: batang kayu, mata baja, bulu mint; menghadap arah terbangnya
+        const A = arrowMesh(); g.add(A); this.group.add(g);
+        return { o: g, upd: () => { g.position.set(e.x, e.y, 0); A.rotation.z = Math.atan2(e.vy, e.vx); fx.one(e.x - Math.sign(e.vx) * rnd(.3, .9), e.y + rnd(-.03, .03), 0, -e.vx * .1, -e.vy * .1, 0, .18, .04, ELEMS.angin.acc, 0, false, 4); },
+          end: () => { fx.burst(e.x, Math.max(.1, e.y), .2, 10, 0xd8d0c0, 4, .3, .06, { drag: 5 }); fx.burst(e.x, Math.max(.1, e.y), .2, 6, ELEMS.angin.col, 3, .3, .05, { drag: 5 }); } };
+      }
+      case 'rain': { // Hujan Panah: tanda area, lalu 16 anak panah berjatuhan bergiliran (posisi acak tiap putaran)
+        const mark = this.marker(e, ELEMS.angin.col), rain: { a: THREE.Object3D; x: number; z: number; ph: number; last: number }[] = [];
+        g.position.set(0, 0, 0); this.group.add(g);
+        for (let i = 0; i < 16; i++) { const a = arrowMesh(1.4); a.rotation.z = -Math.PI / 2 + rnd(-.12, .12); a.visible = false; g.add(a); rain.push({ a, x: 0, z: 0, ph: i / 16, last: 1 }); }
+        return { o: g, mark, upd: () => {
+          const m = mark.material as THREE.MeshBasicMaterial;
+          if (e.t < e.delay) { m.opacity = .25 + Math.abs(Math.sin(e.t * 16)) * .4; if (Math.random() < .5) fx.one(e.x + rnd(-e.w / 2, e.w / 2), .05, rnd(-.6, .6), 0, rnd(.5, 1.5), 0, .3, .07, ELEMS.angin.acc); return; }
+          m.opacity = .35; this.shake = Math.max(this.shake, .07);
+          for (const r of rain) {
+            const k = ((e.t - e.delay) * 2.6 + r.ph) % 1; // 0 = di atas, 1 = menancap
+            if (k < r.last) { r.x = e.x + rnd(-e.w / 2, e.w / 2); r.z = rnd(-.7, .7); if (r.last < 1) fx.burst(r.x, .06, r.z, 4, 0xd8d0c0, 2, .25, .08, { flat: true, solid: true }); }
+            r.last = k; r.a.visible = true; r.a.position.set(r.x, .3 + (1 - k) * 6, r.z);
+          }
+        },
+          fire: () => { fx.ring(e.x, .05, 0, ELEMS.angin.col, .4, e.w / 2, .35); },
+          end: () => { fx.flash(e.x, .8, .2, ELEMS.angin.acc, 2, .2); fx.ring(e.x, .05, 0, 0xffffff, .4, e.w / 2 + .5, .4); fx.burst(e.x, .4, .2, 30, 0xd8d0c0, 6, .7, .18, { g: 14, solid: true, up: 4 }); this.shake = .5; } };
+      }
+      case 'roof': { // penanda titik jatuh Serangan Atap
+        const mark = this.marker(e, 0xff3b4e);
+        return { mark, upd: () => { (mark.material as THREE.MeshBasicMaterial).opacity = .25 + Math.abs(Math.sin(e.t * 18)) * .45; if (Math.random() < .5) fx.one(e.x + rnd(-.8, .8), .05, rnd(-.6, .6), 0, rnd(.5, 1.5), 0, .3, .08, 0xff3b4e); },
+          fire: () => { fx.flash(e.x, .8, .2, 0xffffff, 2.4, .2); fx.ring(e.x, .05, 0, 0xff3b4e, .4, 3, .45); fx.ring(e.x, .05, 0, 0xffffff, .3, 2, .35); fx.burst(e.x, .3, .2, 40, 0xd8d0c0, 6, .8, .2, { g: 14, solid: true, up: 5 }); this.crack(e.x); this.shake = .7; } };
+      }
+      case 'cloud': return { upd: () => { for (let i = 0; i < 3; i++) fx.one(e.x + rnd(-e.w / 2, e.w / 2), rnd(.1, e.h * .8), rnd(-.6, .6), rnd(-.3, .3), rnd(.1, .5), 0, rnd(.6, 1.1), rnd(.2, .38), Math.random() < .2 ? ELEMS.racun.acc : Math.random() < .5 ? ELEMS.racun.col : 0x6a8a2a, -.2, true); } };
+      case 'goblin': { // minion berlari dengan klip Run bawaan model
+        const mn = makeMinion('grikk', gradient(), .75);
+        if (mn) { mn.obj.rotation.y = (e.dir || 1) * Math.PI / 2; g.add(mn.obj); }
+        else { const s = sphere(.3, ELEMS.racun.col, 1); s.position.y = .3; }
+        g.position.set(e.x, 0, rnd(-.4, .4)); this.group.add(g); fx.burst(e.x, .3, .2, 10, 0xd8d0c0, 2, .4, .2, { flat: true, solid: true });
+        return { o: g, upd: (_, dt) => { g.position.x = e.x; mn?.update(dt); if (Math.random() < .4) fx.one(e.x - e.dir * .3, .08, g.position.z, -e.dir * rnd(.5, 1.5), rnd(0, .5), 0, .35, .12, 0xd8d0c0, 2, true); },
+          end: () => { fx.burst(e.x, .5, g.position.z, 16, 0x3a4824, 3, .5, .2, { solid: true, up: 1 }); mn?.dispose(); } };
+      }
       case 'golem': {
         const { g: body, arms, legs, stone } = buildGolem(), bob = new THREE.Group(); bob.add(body); g.add(bob); this.group.add(g);
         // bar HP di kaki golem (di atas kepala tertutup HUD), tidak ikut berputar dengan badan
@@ -348,6 +412,9 @@ export class FightView {
           this.shake = Math.max(this.shake, e.att.move.multi ? .25 : .6);
         }
         // silang maut / tebasan bayangan kena: dua sayatan menyilang (merah gelap = berdarah)
+        // Tembakan Dekat: kilatan tali busur dan serpihan panah di titik kena
+        if (e.att?.move?.vis === 'pointBlank') { fx.flash(e.x, e.y, .3, ELEMS.angin.acc, 1.4, .14); fx.ring(e.x, e.y, .3, ELEMS.angin.col, .2, 1.4, .22, false, .08); fx.burst(e.x, e.y, .3, 14, 0x8a5a2b, 6, .35, .06, { drag: 4 }); }
+        if (e.att?.move?.vis === 'poisonSlash' && e.kind !== 'block') { fx.slash(e.x, e.y, e.dir, ELEMS.racun.col, 1.3, .22); fx.burst(e.x, e.y, .3, 16, ELEMS.racun.col, 4, .6, .1, { g: 8, solid: true }); }
         if ((e.att?.move?.vis === 'xslash' || e.att?.move?.vis === 'shadowCut') && e.kind !== 'block') {
           const red = e.att.move.vis === 'xslash';
           fx.slash(e.x, e.y + .25, e.dir, red ? 0xff3355 : 0xffffff, 1.5, .22); fx.slash(e.x, e.y - .15, -e.dir, ELEMS.bayangan.acc, 1.5, .22);
@@ -393,6 +460,13 @@ export class FightView {
         for (const x of [e.from, e.to]) { fx.burst(x, 1, .2, 26, 0x1d1530, 3, .55, .3, { up: 1.2, solid: true, spread: .3 }); fx.burst(x, 1, .2, 14, ELEMS.bayangan.acc, 6, .3, .1, { drag: 4 }); }
         fx.ring(e.to, .06, 0, ELEMS.bayangan.col, .3, 1.4, .3); break;
       }
+      case 'airJump': fx.ring(e.f.x, e.f.y + .1, 0, 0xffffff, .3, 1, .25); fx.burst(e.f.x, e.f.y + .1, .2, 10, 0xffffff, 3, .3, .08, { flat: true }); break;
+      case 'wallJump': fx.burst(e.f.x - e.f.face * .3, e.f.y + .9, .2, 16, 0xd8d0c0, 4, .5, .15, { solid: true }); fx.ring(e.f.x - e.f.face * .3, e.f.y + .9, .2, 0xffffff, .3, 1.2, .25, false); break;
+      case 'farShot': fx.ring(e.x, e.y - .4, .3, ELEMS.angin.col, .2, 1.3, .25, false, .1); fx.burst(e.x, e.y - .4, .3, 12, ELEMS.angin.acc, 5, .3, .07, { drag: 4 }); break;
+      case 'markHit': fx.ring(e.x, e.y, .3, 0xff3b4e, .2, 1.4, .25, false, .1); break;
+      case 'roofLand': fx.burst(e.f.x, 1.5, .2, 18, 0x23232b, 3, .4, .2, { solid: true }); break;
+      case 'poison': fx.burst(e.f.x, e.f.y + e.f.hurtH * .7, .3, 8 + e.n * 4, ELEMS.racun.col, 2.5, .6, .12, { up: 1, solid: true }); break;
+      case 'cleanse': fx.burst(e.f.x, e.f.y + 1, .3, 14, 0xeaffc0, 4, .35, .1, { drag: 3 }); break;
       case 'blinkFail': fx.burst(e.f.x, 1, .2, 10, 0x1d1530, 2, .4, .25, { solid: true }); break;
       case 'backstab': fx.flash(e.x, e.y, .4, ELEMS.bayangan.acc, 1.2, .16); fx.slash(e.x, e.y + .15, e.f.face, 0xffffff, 1.4, .2); fx.ring(e.x, e.y, .3, ELEMS.bayangan.acc, .2, 1.6, .25, false, .08); break;
       case 'shadowSlash': {

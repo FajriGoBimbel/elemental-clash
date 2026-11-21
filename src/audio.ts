@@ -70,9 +70,14 @@ class Sound {
       case 'petir': this.noise(.16, .32 * v, 5200, 'highpass'); this.tone(1900, .1, 'sawtooth', .1 * v, 260); break;
       case 'tumbuhan': this.noise(.22, .2 * v, 3200, 'bandpass', 900, 4); this.tone(330, .16, 'triangle', .1 * v, 495); break;
       case 'netral': this.noise(.09, .35 * v, 1200, 'lowpass', 300); this.tone(120, .1, 'sine', .25 * v, 60); break; // tamparan sarung tangan
+      case 'racun': this.noise(.18, .22 * v, 700, 'bandpass', 300, 5); this.tone(180, .12, 'sine', .1 * v, 90); break; // cipratan kental
       case 'bayangan': this.noise(.12, .3 * v, 6000, 'highpass'); this.tone(1400, .12, 'sine', .07 * v, 2600); break; // desing bilah
     }
   }
+  /** Botol racun pecah. */
+  glass() { this.noise(.12, .3, 5200, 'highpass'); this.tone(2600, .06, 'triangle', .08, 3800); this.noise(.3, .15, 600, 'bandpass', 200, 4); }
+  /** Siulan Grikk memanggil gerombolan. */
+  whistle() { this.tone(1500, .14, 'sine', .12, 2300); this.tone(2300, .2, 'sine', .1, 1700, undefined, .16); }
   /** Teleport Umbra: desis asap turun-naik. */
   blink() { this.noise(.22, .25, 900, 'bandpass', 3200, 3); this.tone(260, .18, 'sine', .1, 900); }
   /** Tikam Belakang: denting tajam. */

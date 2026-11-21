@@ -74,7 +74,7 @@ belakang lawan (gagal bila lawan menempel di tepi arena); H-H-H *Silang Maut* me
 tidak bisa mengalahkan lawan); H-L *Tusukan Kilat* menembus lawan; pamungkas *Seribu Bayangan* 6 tebasan + tusukan penutup,
 tidak bisa ditangkis. Pasif *Tikam Belakang*: serangan ke punggung lawan +20% damage dan menembus armor.
 
-Modelnya satu-satunya yang berasal dari file GLB. `elf-assassin-base.glb` di-*enhance* oleh `npm run asset:umbra`
+Modelnya berasal dari file GLB. `elf-assassin-base.glb` di-*enhance* oleh `npm run asset` (skrip `scripts/char-asset.mjs`)
 (palet Bayangan, rune di pelindung lengan, sepatu bot dirampingkan, bilah rapier dipertebal, belati diperbesar, mesh
 di-index, material diberi nama, kompresi meshopt) menjadi `public/models/umbra.glb` (±290 KB dari 1,5 MB). Di game,
 `src/gfx/glbrig.ts` memakai rangka prosedural `CharModel` sebagai penggerak tak terlihat dan menyalin posenya ke tulang
@@ -83,6 +83,53 @@ diganti toon + outline yang ikut skinning.
 
 ```bash
 npm run test:umbra -- 150   # teleport 700× di 7 arena, Tikam Belakang, berdarah, pamungkas, kombo, rasio menang bot Mahir
+```
+
+## Grikk, goblin peracun (CR-004)
+
+Karakter ke-9 (600 koin), elemen **Racun** (×1 terhadap semua elemen), tinggi ±1,25 m dengan hurtbox ikut kecil
+(`size` di `CharDef`; karakter lain tetap 1,7 m). Kombo Light 4 pukulan (*Cakar Licik*), 2 serangan udara per lompatan,
+H-L *Gigitan Goblin* (tangkapan, memulihkan HP), Spesial *Bom Racun* (botol melengkung → awan racun 2,5 dtk), pamungkas
+*Gerombolan Goblin* (5 minion memakai model yang sama + klip *Run* bawaan). Pasif *Racun Menumpuk*: tingkat 1–3, tiap
+tingkat 3,1 damage per 0,5 dtk selama 4 dtk (tidak bisa mengalahkan lawan), tingkat 3 memperlambat pemulihan stamina
+separuh; dash berarah lawan menurunkan 1 tingkat. Menang & emote memutar klip *Eating* bawaan model.
+Model: `goblin-assassin-base.glb` → `public/models/grikk.glb` (±195 KB) lewat `npm run asset`; mata & cairan racun menyala
+(warna verteks #d8ff3a diberi emissive), botol racun di pinggang ditambahkan saat dimuat.
+
+```bash
+npm run test:grikk -- 150   # racun, penangkal dash, hurtbox, Bom Racun, minion di 7 arena, udara ganda, rasio menang
+```
+
+## Raka, assassin jalanan berjaket hoodie (CR-005)
+
+Karakter ke-10 (650 koin), elemen Bela Diri. Pasif *Parkour*: lompat ganda (tekan lompat lagi di udara) dan memantul dari
+dinding arena (tidak aktif di Puncak Awan). Spesial *Pisau Lempar* (bisa di udara) menandai lawan 3 dtk: serangan
+berikutnya +15%. Pamungkas *Serangan Atap*: melompat keluar layar, titik jatuh ditandai 0,8 dtk di bawah lawan; dash keluar
+tanda menghindar, ditangkis tetap separuh damage. H-L *Selip Rendah* lolos di bawah proyektil, udara + Heavy *Injak Tikam*
+memantul ke udara bila kena. Emote apa pun menurunkan tudung.
+Model: `human-assassin-base.glb` (perempuan berkorset) diubah oleh `npm run asset` menjadi pria berjaket hoodie: dada
+diratakan, pinggang diluruskan, pinggul & bokong dirampingkan, korset/harness/capelet/pelindung bahu dibuang, rompi
+dicat menjadi hoodie (ritsleting, kantong, manset, ujung rajut), tudung arang berlapis merah, jogger, sneakers bersol
+putih, rambut dipendekkan → `public/models/raka.glb` (±250 KB). Alis tebal dan tali tudung berayun ditambahkan saat dimuat.
+
+```bash
+npm run test:raka -- 150   # lompat ganda, pantulan dinding 100× per arena, tanda pisau, Serangan Atap, Selip Rendah, rasio menang
+```
+
+## Ulrak, pemburu orc pemanah (CR-006)
+
+Karakter ke-11 (750 koin), elemen **Angin**, penembak jarak jauh pertama. Badan besar (`size` 1,1: hurtbox 1,87 m), lambat.
+Spesial *Panah Berburu*: anak panah lurus setinggi dada (lawan yang menunduk lolos), tidak bisa di udara. Pasif *Naluri
+Pemburu*: anak panah yang kena dari jarak ≥ 5 m +25% damage ("Tembakan Jauh!"). L-L-L ditutup *Tembakan Dekat* (lawan
+terdorong, Ulrak terhentak mundur), H-L *Lompat Mundur Tembak*, udara + Heavy *Panah Tukik* (miring ke bawah). Pamungkas
+*Hujan Panah*: area 4,4 m di posisi lawan ditandai 0,75 dtk, lalu dihujani panah (melambatkan, tangkisan cepat jebol) dan
+ditutup panah besar yang melontarkan. Bot menjaga jarak. Menang & emote memutar klip *Eating* bawaan model.
+Model: `orc-hunter-base.glb` → `public/models/ulrak.glb` (±225 KB) lewat `npm run asset`: kulit hijau lebih cerah, jubah
+bulu serigala abu-perak, tunik hijau hutan, tali busur terang, bulu panah mint. Busur & anak panah diarahkan ulang tiap
+frame (busur tegak, anak panah dari kepalan kanan ke busur); tempat anak panah di punggung ditambahkan saat dimuat.
+
+```bash
+npm run test:ulrak -- 150   # bonus jarak, panah vs lawan menunduk, Hujan Panah di 7 arena, lompat mundur di tepi, rasio menang
 ```
 
 ## Android
@@ -101,7 +148,7 @@ iOS: jalankan `npm i @capacitor/ios && npx cap add ios` di macOS dengan Xcode, l
 
 | Lokasi | Isi |
 | --- | --- |
-| `src/data.ts` | Elemen, 8 karakter + bos, jurus, 7 arena, 4 tingkat bot, tangga Mode Cerita |
+| `src/data.ts` | Elemen, 11 karakter + bos, jurus, 7 arena, 4 tingkat bot, tangga Mode Cerita |
 | `src/game/` | Logika murni tanpa grafis: `fighter.ts` (state petarung), `match.ts` (hit, ronde, efek arena), `bot.ts` (AI) |
 | `src/gfx/` | `character.ts` (model + rangka + animasi), `glbrig.ts` (karakter dari model GLB), `arenas.ts`, `fx.ts` (partikel), `fightview.ts` (kamera, efek jurus), `stage.ts` (renderer, kualitas) |
 | `src/ui/` | HUD, kontrol sentuh/keyboard, ikon elemen, `controller.ts` (mode HP kontroler) |
