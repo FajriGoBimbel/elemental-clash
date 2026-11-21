@@ -22,6 +22,8 @@ export class Fighter {
   state: State = 'idle'; st = 0;
   move: Move | null = null; mt = 0; su = 0; ac = 0; re = 0; hitDone = false; spawned = false; multiT = 0; seq = 0;
   cd1 = 0; cd2 = 0; burn = 0; burnTick = 0; slow = 0; root = 0; inv = 0; lock = 0; stunT = 0;
+  /** Umbra: bleed = sisa berdarah, ambush = sisa waktu serangan berikut dihitung Tikam Belakang, cloak = tak terlihat (pamungkas) */
+  bleed = 0; bleedTick = 0; ambush = 0; cloak = 0;
   emo = 1; landed = false; airUsed = false; dashDir = 1; comboN = 0; hitSeq = 0; chargeT = 0;
   private blkPrev = false;
   elem: Elem;
@@ -33,6 +35,7 @@ export class Fighter {
     this.x = x; this.y = 0; this.vx = this.vy = this.push = 0; this.face = face; this.hp = this.def.hp;
     this.stam = MAX_STAM; this.stamWait = 0; this.state = 'idle'; this.st = 0; this.move = null;
     this.cd1 = this.cd2 = this.burn = this.slow = this.root = this.inv = this.lock = this.held = 0; this.comboN = 0;
+    this.bleed = this.ambush = this.cloak = 0;
     this.buf = { atk: 0, hvy: 0, s1: 0, dash: 0, ult: 0, emote: 0 };
   }
   get grounded() { return this.y <= 0.001; }
@@ -93,6 +96,11 @@ export class Fighter {
       this.burn -= dt; this.burnTick -= dt;
       if (this.burnTick <= 0) { this.burnTick = .5; m.dot(this, 9); }
     }
+    if (this.bleed > 0 && this.alive) {
+      this.bleed -= dt; this.bleedTick -= dt;
+      if (this.bleedTick <= 0) { this.bleedTick = .5; m.dot(this, 6, true); }
+    }
+    this.ambush = Math.max(0, this.ambush - dt); this.cloak = Math.max(0, this.cloak - dt);
     if (d.regen && this.alive && this.hp > 0) this.hp = Math.min(d.hp, this.hp + d.hp * d.regen * dt);
     if (this.stamWait > 0) this.stamWait -= dt; else this.stam = Math.min(MAX_STAM, this.stam + dt * STAM_REGEN);
     if (inp.emote) this.emo = inp.emote;

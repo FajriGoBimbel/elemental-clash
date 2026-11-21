@@ -176,7 +176,9 @@ export class Bot {
       if (L.read) aggr += blkRate > .45 ? .12 : this.habit.n > 6 && blkRate < .15 ? -.12 : 0;
       const mvs = me.def.moves;
       const opts: [string, number][] = [];
-      if (me.cd1 <= 0 && dist >= mvs.s1.ai![0] && dist <= mvs.s1.ai![1]) opts.push(['s1', L.skill + (mvs.s1.grab && s.block ? 1.2 : 0)]); // bantingan: jawaban untuk lawan yang bertahan
+      // Langkah Bayangan (Umbra): tidak dipakai Pemula; diutamakan saat lawan sedang recovery atau menangkis
+      const tele = mvs.s1.spawn === 'shadowStep', teleOk = !tele || L.id !== 'pemula';
+      if (teleOk && me.cd1 <= 0 && dist >= mvs.s1.ai![0] && dist <= mvs.s1.ai![1]) opts.push(['s1', L.skill + (mvs.s1.grab && s.block ? 1.2 : 0) + (tele && (s.phase === 3 || s.block) ? .6 : 0)]); // bantingan: jawaban untuk lawan yang bertahan
       if (mvs.s2 && me.cd2 <= 0 && dist >= mvs.s2.ai![0] && dist <= mvs.s2.ai![1]) opts.push(['s2', L.skill]);
       if (dist > 4.5) { opts.push(['approach', aggr], ['wait', (1 - aggr) * .6]); }
       else if (dist > reach + .5) { opts.push(['approach', aggr], ['wait', (1 - aggr) * .4], ['jumpin', .07 + L.dodge * .1], ['retreat', L.arena ? .12 : .05]); }
@@ -206,7 +208,7 @@ export class Bot {
           inp.dash = true; inp.mx = to; this.setPlan('combo', 1.2); // tekanan beruntun
         }
         else if (this.presses <= 0 && can) {
-          if (me.cd1 <= 0 && dist <= me.def.moves.s1.ai![1] && dist >= me.def.moves.s1.ai![0] && Math.random() < L.skill * .5) inp.s1 = true;
+          if (me.cd1 <= 0 && dist <= me.def.moves.s1.ai![1] && dist >= me.def.moves.s1.ai![0] && !(me.def.moves.s1.spawn === 'shadowStep' && L.id === 'pemula') && Math.random() < L.skill * .5) inp.s1 = true;
           this.planT = 0;
         }
         break;

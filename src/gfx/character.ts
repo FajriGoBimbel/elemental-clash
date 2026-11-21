@@ -2,6 +2,7 @@
 // material toon + outline, dan aksesori khas tiap elemen.
 import * as THREE from 'three';
 import { CharDef, ELEMS, Elem } from '../data';
+import { GlbRig, hasModel } from './glbrig';
 
 const D = Math.PI / 180;
 const TH = .42, SH = .42, FOOT = .07, TORSO = .5, UA = .27, FA = .26;
@@ -134,6 +135,30 @@ const ATK: Record<string, [number, Pose][]> = {
     [.95, P({ pitch: -45, lL: [50, 40, 10], lR: [40, 40, 10], aL: [70, 15, 100], aR: [70, 15, 100], twist: 0, hdT: 0 })],
     [1.08, P({ pitch: -85, lL: [15, 10, 10], lR: [25, 20, -10], aL: [60, 15, 100], aR: [60, 15, 100], twist: 0, hdT: 0, hd: 20 })],
     [2.6, P({ pitch: -85, lL: [18, 6, 12], lR: [28, 14, -12], aL: [55, 15, 110], aR: [55, 15, 110], lean: -6, twist: 0, hdT: 0, hd: 24 })], [3, P()]],
+  // ---- Umbra (rapier di tangan kanan, belati di tangan kiri) ----
+  // tusukan: rapier ditarik ke bahu, lalu lunge anggar: kaki depan menekuk, kaki belakang lurus, lengan belakang terentang
+  thrust: atk({ aR: [34, 22, 112], aL: [40, 30, 90], twist: -40, lean: 2, y: -.03, lL: [30, 40, 5], lR: [-20, 30, 6] },
+    { aR: [92, 4, 2], aL: [-24, 44, 24], twist: 30, lean: 22, y: -.1, hd: 4, lL: [54, 44, 5], lR: [-46, 6, 6] }),
+  thrust2: atk({ aR: [62, 12, 84], aL: [-10, 40, 40], twist: -18, lean: 12, y: -.06, lL: [44, 44, 5], lR: [-36, 16, 6] },
+    { aR: [98, 0, 0], aL: [-30, 46, 20], twist: 36, lean: 26, y: -.12, lL: [60, 50, 5], lR: [-50, 4, 6] }),
+  // tikaman naik: merendah, rapier dari pinggang ditusukkan ke atas
+  upthrust: atk({ aR: [6, 16, 120], aL: [30, 30, 90], lean: 24, twist: -24, y: -.12, lL: [50, 80, 6], lR: [-6, 66, 6] },
+    { aR: [150, 6, 4], aL: [-20, 40, 30], lean: -10, twist: 26, hd: -14, y: .06, lL: [24, 22, 5], lR: [-24, 12, 6] }),
+  // sayatan belati: tangan kiri menyilang ke depan dada lalu menyabet mendatar ke luar
+  slash: atk({ aL: [84, -52, 70], aR: [40, 26, 100], twist: 34, lean: 6, y: -.04 }, { aL: [86, 64, 8], aR: [30, 30, 96], twist: -44, lean: 16, y: -.06, lL: [36, 34, 5], lR: [-30, 14, 6] }),
+  // sayatan putar: berputar satu putaran dengan belati terentang (putaran di SPIN_FIST)
+  spinslash: [[0, P()], [.75, P({ aL: [70, -30, 110], aR: [50, 20, 110], lean: 8, y: -.04, lL: [30, 40, 5], lR: [-16, 30, 6] })],
+    [1.08, P({ aL: [90, 80, 4], aR: [40, 30, 90], lean: 12, y: -.05, roll: -8, lL: [34, 36, 5], lR: [-30, 16, 6] })],
+    [2.05, P({ aL: [88, 84, 8], aR: [40, 30, 90], lean: 12, y: -.05, roll: -8, lL: [34, 36, 5], lR: [-30, 16, 6] })], [3, P()]],
+  // silang maut: kedua senjata diangkat menyilang di atas kepala lalu disabetkan turun menyilang
+  xslash: atk({ aL: [158, -34, 40], aR: [158, -34, 40], lean: -8, y: .03, twist: 0, hd: -10, lL: [26, 30, 5], lR: [-20, 24, 6] },
+    { aL: [44, 62, 6], aR: [44, 62, 6], lean: 28, y: -.1, twist: 0, hd: 10, lL: [56, 56, 5], lR: [-34, 20, 6] }),
+  // hujaman belati: badan menukik, belati ke depan-bawah, lutut ditekuk
+  dive: [[0, P({ lL: [50, 90, 5], lR: [30, 80, 5] })], [.9, P({ lean: 46, aL: [110, 10, 6], aR: [-30, 40, 40], lL: [60, 96, 5], lR: [24, 90, 5], twist: 10, hd: -20 })],
+    [3, P({ lean: 46, aL: [110, 10, 6], aR: [-30, 40, 40], lL: [60, 96, 5], lR: [24, 90, 5], twist: 10, hd: -20 })]],
+  // lenyap: merunduk membungkus diri dengan mantel, lalu muncul sambil menebas lebar
+  vanish: atk({ lean: 34, y: -.14, aL: [70, -10, 130], aR: [70, -10, 130], lL: [64, 96, 6], lR: [16, 86, 6], twist: 0, hd: 14 },
+    { aR: [80, 76, 10], aL: [-20, 40, 40], twist: -56, lean: 18, y: -.06, lL: [44, 46, 5], lR: [-34, 16, 6] }),
   spin: atk({ lR: [40, 90, 8], aL: [20, 50, 60], aR: [20, 50, 60], twist: -60 }, { lR: [88, 5, 12], lL: [-4, 10, 0], aL: [10, 82, 16], aR: [10, 82, 16], lean: -8, twist: 0 }),
 };
 const POSES = {
@@ -212,7 +237,7 @@ export function poseFor(c: AnimCtx, out: Pose) {
       const fr = ATK[c.anim!] || ATK.jab; seq(c.u, fr, out);
       if (c.anim === 'spin' && c.u > .75 && c.u < 2.3) out[2] = -(c.u - .75) / 1.55 * 720;
       if (c.anim === 'spinkick') out[2] = lerpPts(c.u, SPIN_TW);
-      if (c.anim === 'spinfist') out[2] = lerpPts(c.u, SPIN_FIST);
+      if (c.anim === 'spinfist' || c.anim === 'spinslash') out[2] = lerpPts(c.u, SPIN_FIST);
       if (c.anim === 'flipkick') out[21] = lerpPts(c.u, FLIP_P);
       return;
     }
@@ -255,20 +280,25 @@ export class CharModel {
   private arms: THREE.Group[][] = []; private legs: THREE.Group[][] = [];
   handL = new THREE.Object3D(); handR = new THREE.Object3D(); chest = new THREE.Object3D();
   pose = P(); private toon: THREE.MeshToonMaterial[] = []; private glow: THREE.MeshBasicMaterial[] = []; private glowAcc: THREE.MeshBasicMaterial[] = [];
-  private sway: { o: THREE.Object3D; a: number; s: number; base: number }[] = []; private outlines: THREE.Mesh[] = [];
+  private sway: { o: THREE.Object3D; a: number; s: number; base: number }[] = []; private outlines: THREE.Object3D[] = [];
+  /** karakter dari model GLB: rangka di atas menjadi penggerak tak terlihat */
+  private glb: GlbRig | null = null;
   scale: number;
 
   /** alt = palet warna kedua, dipakai pemain 2 bila kedua pemain memilih karakter yang sama. */
   constructor(public def: CharDef, elem: Elem = def.elem, alt = false) {
     // palet ke-2: kostum utama putih (atau hitam untuk kostum terang), warna asli jadi aksen, rambut digelapkan
     const light = new THREE.Color(def.look.c1).getHSL({ h: 0, s: 0, l: 0 }).l > .45;
-    const lk = alt ? { ...def.look, c1: light ? 0x24262f : 0xe6e7ee, c2: def.look.c1, hair: shade(def.look.hair, .5) } : def.look, b = lk.bulk, E = ELEMS[elem];
+    const glb = def.look.style === 'glb' && hasModel(def.id);
+    const lk0 = def.look.style === 'glb' && !glb ? { ...def.look, style: 'swoosh' as const } : def.look; // model gagal dimuat: tampil prosedural
+    const lk = alt ? { ...lk0, c1: light ? 0x24262f : 0xe6e7ee, c2: lk0.c1, hair: shade(lk0.hair, .5) } : lk0, b = lk.bulk, E = ELEMS[elem];
     this.scale = lk.h;
     const body = new THREE.Group(); body.scale.setScalar(lk.h); this.group.add(body); body.add(this.tilt); this.tilt.add(this.pelvis);
     const T = (c: number) => { const m = new THREE.MeshToonMaterial({ color: c, gradientMap: gradient() }); this.toon.push(m); return m; };
     const Gm = (acc = false) => { const m = new THREE.MeshBasicMaterial({ color: acc ? E.acc : E.col }); (acc ? this.glowAcc : this.glow).push(m); return m; };
     const skin = T(lk.skin), c1 = T(lk.c1), c2 = T(lk.c2), pants = T(shade(lk.c1, .55)), hair = T(lk.hair), dark = T(0x1b1626), gCol = Gm(), gAcc = Gm(true);
     const add = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0, ol = true) => {
+      if (glb) { const o = new THREE.Mesh(); o.visible = false; o.position.set(x, y, z); parent.add(o); geo.dispose(); return o; } // penggerak tanpa bentuk
       const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m);
       if (ol) { const o = new THREE.Mesh(geo, outlineMat); m.add(o); this.outlines.push(o); }
       return m;
@@ -303,6 +333,7 @@ export class CharModel {
       add(el, new THREE.CylinderGeometry(.07 * b, .064 * b, .13, 10), c2, 0, -FA * .55, 0);
       add(el, sph(.075 * b), skin, 0, -FA - .02, 0);
       const h = s > 0 ? this.handL : this.handR; h.position.set(0, -FA - .02, 0); el.add(h);
+      if (glb) continue;
       const orb = new THREE.Mesh(sph(.11), new THREE.MeshBasicMaterial({ color: E.col, transparent: true, opacity: .22, blending: THREE.AdditiveBlending, depthWrite: false }));
       this.glow.push(orb.material as THREE.MeshBasicMaterial); h.add(orb);
     }
@@ -413,6 +444,11 @@ export class CharModel {
         add(this.head, new THREE.BoxGeometry(.05, .012, .012), frame, 0, hy + .03, .195, false);
         break;
       }
+      case 'glb': {
+        this.glb = new GlbRig(def.id, { pelvis: this.pelvis, spine: this.spine, head: this.head, arms: this.arms, legs: this.legs }, this.group, lk.h, gradient(), alt);
+        this.toon.push(...this.glb.toon); this.outlines.push(...this.glb.outlines);
+        break;
+      }
       case 'crown': {
         hairCap(c2);
         for (const s of [1, -1]) { const h1 = add(this.head, cone(.055, .22), c2, s * .15, hy + .2, -.02); h1.rotation.z = -s * .7; const h2 = add(this.head, cone(.035, .2), c2, s * .25, hy + .34, -.02); h2.rotation.z = -s * .1; add(this.arms[s > 0 ? 0 : 1][0], cone(.09, .3), c2, s * .04, .14, 0).rotation.z = -s * .5; }
@@ -448,5 +484,6 @@ export class CharModel {
       l[0].rotation.set(-p[li] * D, 0, s * p[li + 2] * D); l[1].rotation.x = p[li + 1] * D;
     }
     for (const w of this.sway) w.o.rotation.x = w.base + Math.sin(time * w.s + w.s) * w.a;
+    this.glb?.sync(time);
   }
 }

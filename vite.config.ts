@@ -19,7 +19,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png'],
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2,woff}'] },
+      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2,woff,glb}'] },
       manifest: {
         name: 'Elemental Clash', short_name: 'Elemental Clash', description: 'Game fighting elemen 1 lawan 1, offline melawan bot atau berdua dengan HP sebagai kontroler.',
         lang: 'id', display: 'fullscreen', orientation: 'landscape', background_color: '#070914', theme_color: '#070914', start_url: './',

@@ -66,6 +66,25 @@ npm run test:net                                   # uji protokol: pairing, izin
 npm run dev & URL=http://localhost:5173 npm run test:mp -- <folder-screenshot>   # uji 3 tab: host + 2 kontroler
 ```
 
+## Umbra, assassin Bayangan (CR-003)
+
+Karakter ke-8 (700 koin), elemen **Bayangan** (×1 terhadap semua elemen, seperti Bela Diri). Rapier di tangan kanan untuk
+Light, belati di tangan kiri untuk Heavy. Penutup L-L-L *Tebasan Bayangan* dan Spesial *Langkah Bayangan* teleport ke
+belakang lawan (gagal bila lawan menempel di tepi arena); H-H-H *Silang Maut* membuat lawan berdarah 3 dtk (tidak menumpuk,
+tidak bisa mengalahkan lawan); H-L *Tusukan Kilat* menembus lawan; pamungkas *Seribu Bayangan* 6 tebasan + tusukan penutup,
+tidak bisa ditangkis. Pasif *Tikam Belakang*: serangan ke punggung lawan +20% damage dan menembus armor.
+
+Modelnya satu-satunya yang berasal dari file GLB. `elf-assassin-base.glb` di-*enhance* oleh `npm run asset:umbra`
+(palet Bayangan, rune di pelindung lengan, sepatu bot dirampingkan, bilah rapier dipertebal, belati diperbesar, mesh
+di-index, material diberi nama, kompresi meshopt) menjadi `public/models/umbra.glb` (±290 KB dari 1,5 MB). Di game,
+`src/gfx/glbrig.ts` memakai rangka prosedural `CharModel` sebagai penggerak tak terlihat dan menyalin posenya ke tulang
+GLB, jadi semua animasi yang ada otomatis berlaku. Tudung, masker, dan syal (berayun) ditambahkan saat dimuat; material
+diganti toon + outline yang ikut skinning.
+
+```bash
+npm run test:umbra -- 150   # teleport 700× di 7 arena, Tikam Belakang, berdarah, pamungkas, kombo, rasio menang bot Mahir
+```
+
 ## Android
 
 Proyek Android ada di `android/` (landscape, layar penuh imersif, minSdk 26 = Android 8).
@@ -82,9 +101,9 @@ iOS: jalankan `npm i @capacitor/ios && npx cap add ios` di macOS dengan Xcode, l
 
 | Lokasi | Isi |
 | --- | --- |
-| `src/data.ts` | Elemen, 6 karakter + bos, jurus, 7 arena, 4 tingkat bot, tangga Mode Cerita |
+| `src/data.ts` | Elemen, 8 karakter + bos, jurus, 7 arena, 4 tingkat bot, tangga Mode Cerita |
 | `src/game/` | Logika murni tanpa grafis: `fighter.ts` (state petarung), `match.ts` (hit, ronde, efek arena), `bot.ts` (AI) |
-| `src/gfx/` | `character.ts` (model + rangka + animasi), `arenas.ts`, `fx.ts` (partikel), `fightview.ts` (kamera, efek jurus), `stage.ts` (renderer, kualitas) |
+| `src/gfx/` | `character.ts` (model + rangka + animasi), `glbrig.ts` (karakter dari model GLB), `arenas.ts`, `fx.ts` (partikel), `fightview.ts` (kamera, efek jurus), `stage.ts` (renderer, kualitas) |
 | `src/ui/` | HUD, kontrol sentuh/keyboard, ikon elemen, `controller.ts` (mode HP kontroler) |
 | `src/net/` | `transport.ts` (soket native / relay dev / antar-tab), `room.ts` (protokol host & kontroler) |
 | `src/main.ts` | Alur layar dan loop game |

@@ -5,7 +5,8 @@ export const W = 9;          // setengah lebar arena (dinding)
 export const RING = 7.6;     // tepi platform Puncak Awan
 export const ROUND_TIME = 60;
 
-export interface HitSpec { grab?: boolean; pin?: boolean; dmg: number; kb?: [number, number]; stun?: number; launch?: boolean; strong?: boolean; fx?: StatusFx; ult?: boolean; soft?: boolean; otg?: boolean; heavy?: boolean; crush?: boolean; drain?: number }
+/** unblock = menembus tangkisan tanpa syarat (pamungkas Umbra) */
+export interface HitSpec { unblock?: boolean; grab?: boolean; pin?: boolean; dmg: number; kb?: [number, number]; stun?: number; launch?: boolean; strong?: boolean; fx?: StatusFx; ult?: boolean; soft?: boolean; otg?: boolean; heavy?: boolean; crush?: boolean; drain?: number }
 export interface Ent extends HitSpec {
   id: number; kind: 'proj' | 'zone'; vis: string; owner: Fighter | null; elem: Elem | null;
   x: number; y: number; vx: number; vy: number; g?: number; w: number; h: number; // zone: y..y+h ; proj: pusat y, tinggi h
@@ -152,9 +153,9 @@ export class Match {
   }
 
   /** Damage dari efek berkala (terbakar). */
-  dot(f: Fighter, dmg: number) {
+  dot(f: Fighter, dmg: number, safe = false) {
     if (this.phase !== 'fight') return;
-    f.hp = f.freeHp ? f.def.hp : Math.max(this.training ? 1 : 0, f.hp - dmg); this.lastHurt[f.idx] = this.clock;
+    f.hp = f.freeHp ? f.def.hp : Math.max(this.training || safe ? Math.min(1, f.hp) : 0, f.hp - dmg); this.lastHurt[f.idx] = this.clock; // safe (berdarah): sisakan 1 HP
     this.ev({ t: 'dot', f });
     if (f.hp <= 0) this.ko(f, 0);
   }
@@ -179,9 +180,12 @@ export class Match {
     const inCombo = def.state === 'hit' || def.state === 'down'; // otg ikut skala kombo agar tidak bisa loop tanpa batas
     def.comboN = inCombo ? def.comboN + 1 : 1;
     const scale = Math.max(.45, 1 - .08 * (def.comboN - 1));
-    const blocking = !s.grab && def.state === 'block' && (Math.abs(srcX - def.x) < .3 || Math.sign(srcX - def.x) === def.face);
+    const blocking = !s.grab && !s.unblock && def.state === 'block' && (Math.abs(srcX - def.x) < .3 || Math.sign(srcX - def.x) === def.face);
     const kb = s.kb || [3, 0];
     let dmg = s.dmg * mul, kind = 'hit';
+    // pasif Tikam Belakang: penyerang berada di sisi punggung lawan (atau baru teleport), bukan pamungkas
+    const back = !!att?.def.backstab && !s.ult && def.state !== 'down' && ((att.x - def.x) * def.face < 0 || att.ambush > 0);
+    if (back) { dmg *= 1.2; att!.ambush = 0; }
     if (blocking) {
       const cost = s.ult || s.heavy ? 2 : 1; // Heavy menembus tangkisan: kuras 2 stamina
       def.stamWait = 1;
@@ -190,7 +194,7 @@ export class Match {
       } else {
         def.stam -= cost; dmg *= .15; kind = 'block'; def.lock = .2; def.push = dir * (4 + kb[0] * .3); def.comboN = 0;
       }
-    } else if (def.state === 'attack' && def.move?.armor && def.phase <= 2 && !s.ult && !s.grab) {
+    } else if (def.state === 'attack' && def.move?.armor && def.phase <= 2 && !s.ult && !s.grab && !back) { // tikaman dari belakang menembus armor
       dmg *= .6; kind = 'armor';
     } else {
       dmg *= scale;
@@ -210,6 +214,7 @@ export class Match {
     const mv = att && s === att.move ? att.move : null, fin = !!mv && kind !== 'block' && !!(mv.hold || mv.crush || mv.id === 'air3');
     this.hitstop = Math.max(this.hitstop, kind === 'block' ? .03 : s.ult ? .1 : fin ? .13 : (s.strong ? .085 : .045) + Math.min(5, def.comboN - 1) * .006);
     if (fin) this.slowmo = Math.max(this.slowmo, .18);
+    if (back && kind !== 'block') this.ev({ t: 'backstab', f: att, x: def.x, y: def.y + 1.2 });
     this.ev({ t: 'hit', kind, x: def.x - dir * .25, y: def.y + (def.state === 'crouch' ? .7 : 1.15), dir, strong: !!s.strong || !!s.ult, adv: kind === 'block' ? 0 : adv, elem: att ? att.elem : null, att, def, dmg, fx: s.fx, fin, n: def.comboN });
     if (def.hp <= 0) this.ko(def, dir);
     return true;
@@ -219,6 +224,39 @@ export class Match {
     if (fx.burn) { f.burn = Math.max(f.burn, fx.burn); }
     if (fx.slow) f.slow = Math.max(f.slow, fx.slow);
     if (fx.root) f.root = Math.max(f.root, fx.root);
+    if (fx.bleed) { if (f.bleed <= 0) f.bleedTick = .5; f.bleed = Math.max(f.bleed, fx.bleed); } // tidak menumpuk
+  }
+
+  /** Umbra: pindah ke belakang lawan. Gagal (tetap di tempat) bila posisi tujuan terpotong tepi arena. */
+  blink(f: Fighter, o: Fighter, gap = .95): boolean {
+    const side = Math.sign(o.x - f.x) || f.face, lim = this.ringOut ? RING - .35 : W - .45;
+    const tx = o.x + side * gap;
+    if (Math.abs(tx) > lim) { this.ev({ t: 'blinkFail', f }); return false; }
+    const fx0 = f.x; f.x = tx; f.y = Math.max(0, o.grounded ? 0 : Math.min(o.y, 2)); if (f.y > 0) f.vy = Math.max(f.vy, 0);
+    f.face = -side; f.vx = 0;
+    this.ev({ t: 'blink', f, from: fx0, to: tx });
+    return true;
+  }
+  /** Seribu Bayangan: 6 tebasan dari sisi bergantian lalu tusukan penutup; lawan tertahan selama rangkaian. */
+  private thousand(f: Fighter, o: Fighter) {
+    const dx = o.x - f.x;
+    if (Math.abs(dx) > 5 || Math.sign(dx) !== f.face || !o.alive || (o.state === 'down' && o.landed)) { this.ev({ t: 'blinkFail', f }); return; }
+    o.held = 1.35; o.comboN = 0; f.cloak = 1.3; f.inv = Math.max(f.inv, 1.6);
+    const cut = (i: number) => {
+      if (!o.alive || this.phase !== 'fight') return;
+      const side = i % 2 ? 1 : -1, lim = this.ringOut ? RING - .35 : W - .45;
+      f.x = Math.max(-lim, Math.min(lim, o.x + side * .9)); f.face = -side; f.y = 0;
+      o.held = Math.max(o.held, .3);
+      this.applyHit(f, o, { dmg: 38, ult: true, unblock: true, stun: .5, kb: [.3, 0], strong: i === 5 }, f.x);
+      this.ev({ t: 'shadowSlash', f, x: o.x, y: o.y + 1.1, i });
+    };
+    for (let i = 0; i < 6; i++) this.sched.push({ t: .08 + i * .17, fn: () => cut(i) });
+    this.sched.push({ t: 1.2, fn: () => {
+      if (!o.alive || this.phase !== 'fight') return;
+      o.held = 0; o.comboN = 0; f.cloak = 0; f.x = Math.max(-(W - .45), Math.min(W - .45, o.x - f.face * 1.1));
+      this.applyHit(f, o, { dmg: 130, ult: true, unblock: true, launch: true, strong: true, kb: [8, 9], stun: .5 }, f.x);
+      this.ev({ t: 'shadowFinish', f, x: o.x, y: o.y + 1.1 });
+    } });
   }
 
   private add(p: Partial<Ent> & { vis: string; kind: 'proj' | 'zone'; x: number; w: number; h: number }): Ent {
@@ -257,6 +295,9 @@ export class Match {
         for (let i = 0; i < 5; i++) this.sched.push({ t: i * .32, fn: () => Z({ vis: 'strike', x: o.x, w: 1.6, h: 8, dmg: 62, kb: [1, 0], stun: .4, fx: { shock: .25 }, delay: .28, ult: i === 0, strong: true }) });
         break;
       case 'trap': Z({ vis: 'trap', x: Math.max(-W + 1, Math.min(W - 1, f.x + dir * 3.2)), w: 1.3, h: .8, dmg: 40, kb: [0, 0], stun: .25, fx: { root: 1.5 }, delay: .4, life: 7, trap: true, onlyGround: true }); break;
+      case 'blink': this.blink(f, o); break;
+      case 'shadowStep': if (Math.abs(o.x - f.x) <= 5.2 && this.blink(f, o)) { f.ambush = 1; f.inv = Math.max(f.inv, .25); } else this.ev({ t: 'blinkFail', f }); break;
+      case 'thousand': this.thousand(f, o); break;
       case 'golem': Z({ vis: 'golem', x: Math.max(-W + 1, Math.min(W - 1, f.x + dir * 1.3)), w: 1.6, h: 2.6, dmg: 0, life: 5, golem: true, cd: .7, swing: 0, sl: 0, hp: 280, hpMax: 280, hurt: 0, gseq: -1 }); break;
     }
   }

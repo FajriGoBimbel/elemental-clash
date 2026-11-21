@@ -16,7 +16,9 @@
     "test:mp2": "node scripts/mp2-e2e.mjs",
     "test:pad": "node scripts/pad-e2e.mjs",
     "test:share": "node scripts/share-e2e.mjs",
-    "test:tour": "node scripts/tour-e2e.mjs"
+    "test:tour": "node scripts/tour-e2e.mjs",
+    "test:umbra": "tsx scripts/umbratest.ts",
+    "asset:umbra": "node scripts/umbra-asset.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",
@@ -30,7 +32,11 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.2",
+    "@gltf-transform/core": "^4.1.1",
+    "@gltf-transform/extensions": "^4.1.1",
+    "@gltf-transform/functions": "^4.1.1",
     "@types/three": "^0.187.0",
+    "meshoptimizer": "^0.22.0",
     "puppeteer-core": "^25.17.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",

@@ -1,6 +1,6 @@
 // Data game: elemen, karakter, jurus, arena, tingkat bot, mode cerita.
 export type L = [string, string]; // [Indonesia, English]
-export type Elem = 'air' | 'api' | 'batu' | 'angin' | 'petir' | 'tumbuhan' | 'netral';
+export type Elem = 'air' | 'api' | 'batu' | 'angin' | 'petir' | 'tumbuhan' | 'netral' | 'bayangan';
 
 export const ELEM_ORDER: Elem[] = ['air', 'api', 'batu', 'angin', 'petir', 'tumbuhan'];
 
@@ -13,6 +13,9 @@ export const ELEMS: Record<Elem, { name: L; col: number; acc: number; strong: El
   tumbuhan: { name: ['Tumbuhan', 'Plant'], col: 0x1fae5e, acc: 0xff8fc0, strong: ['air', 'petir'], weak: ['api', 'angin'] },
   // bela diri murni: tidak unggul dan tidak kalah dari elemen mana pun (damage selalu ×1)
   netral: { name: ['Bela Diri', 'Martial'], col: 0xc9ced6, acc: 0xff4d4d, strong: [], weak: [] },
+  // Bayangan (CR-003): seperti Bela Diri, ×1 terhadap semua elemen; keunggulannya lewat teleport & Tikam Belakang.
+  // col = warna UI yang tetap terbaca di latar gelap (ungu tinta #3b2d5e dipakai di mantel model)
+  bayangan: { name: ['Bayangan', 'Shadow'], col: 0x9a5ce0, acc: 0xd9a8ff, strong: [], weak: [] },
 };
 
 export const ADV = 1.25, DIS = 0.8, ARENA_BONUS = 1.1;
@@ -22,7 +25,8 @@ export function elemMul(a: Elem, d: Elem): number {
 }
 export const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
 
-export interface StatusFx { burn?: number; shock?: number; slow?: number; root?: number }
+/** bleed = berdarah (detik): damage kecil berkala, tidak menumpuk, tidak bisa mengalahkan lawan */
+export interface StatusFx { burn?: number; shock?: number; slow?: number; root?: number; bleed?: number }
 export interface Move {
   id: string; name?: L; desc?: L; anim: string;
   su: number; ac: number; re: number; dmg: number;
@@ -49,7 +53,8 @@ export interface Move {
 }
 export interface Look {
   h: number; bulk: number; sh: number; skin: number; c1: number; c2: number; hair: number;
-  style: 'flow' | 'flame' | 'rock' | 'swoosh' | 'bolt' | 'leaf' | 'crown' | 'afro';
+  /** glb = model dari file GLB (lihat gfx/glbrig.ts), bukan bentuk prosedural */
+  style: 'flow' | 'flame' | 'rock' | 'swoosh' | 'bolt' | 'leaf' | 'crown' | 'afro' | 'glb';
 }
 export interface CharDef {
   id: string; name: string; elem: Elem; role: L; style: L;
@@ -58,6 +63,8 @@ export interface CharDef {
   look: Look; moves: Record<string, Move>; price: number; boss?: boolean;
   /** pasif Tahan Banting: bangun lebih cepat, bantingan yang kena memulihkan 1 stamina */
   tough?: boolean;
+  /** pasif Tikam Belakang: serangan yang mengenai punggung lawan +20% damage (bukan pamungkas) */
+  backstab?: boolean;
 }
 
 /** Serangan dasar + kombo 3 gerakan (L = Light, H = Heavy):
@@ -133,6 +140,31 @@ function kitingMoves(): Record<string, Move> {
   // fase pamungkas setelah tangkapan kena (dijalankan oleh Match.submission, tanpa hitbox sendiri)
   mv.ultGnp = { id: 'ultGnp', anim: 'gnp', su: .01, ac: 1.2, re: .05, dmg: 0, inv: true };
   mv.ultArm = { id: 'ultArm', anim: 'armbar', su: .25, ac: .6, re: .45, dmg: 0, inv: true };
+  return mv;
+}
+
+/** Umbra (Bayangan): rapier di tangan kanan untuk Light, belati di tangan kiri untuk Heavy, teleport ke belakang lawan. */
+function umbraMoves(): Record<string, Move> {
+  const mv = basic(1.55, 1, { name: ['Sayatan Belati', 'Dagger Slashes'], box: [.1, 1.35, .7, 1.7] }, {}, {
+    a1: { name: ['Tusukan Rapier', 'Rapier Thrust'], anim: 'thrust', su: .09, dmg: 36, lunge: 3 },
+    a2: { name: ['Tusukan Ganda', 'Double Thrust'], anim: 'thrust2', dmg: 44, lunge: 3.5 },
+    a3: { name: ['Tebasan Bayangan', 'Shadow Cut'], desc: ['Penutup L-L-L: Umbra lenyap dalam asap dan muncul di belakang lawan sambil menebas; lawan terhuyung membelakanginya (kena Tikam Belakang). Gagal berpindah bila lawan menempel di tepi arena.', 'L-L-L finisher: Umbra vanishes in smoke and reappears behind the foe with a slash; the foe staggers with their back turned (Backstab applies). Stays in place if the foe is pinned at the arena edge.'],
+      anim: 'vanish', su: .14, ac: .1, re: .34, dmg: 62, box: [-.3, 1.3, .6, 1.8], kb: [2, 0], stun: .62, launch: false, strong: true, lunge: 0, spawn: 'blink', vis: 'shadowCut' },
+    a3h: { name: ['Tikaman Naik', 'Rising Stab'], desc: ['L-L-H: tusukan rapier ke atas yang melontarkan lawan untuk kombo udara.', 'L-L-H: an upward rapier thrust that launches the foe for an air combo.'], anim: 'upthrust' },
+    hv: { name: ['Sayatan Belati', 'Dagger Slash'], anim: 'slash', armor: true },
+    hv2: { name: ['Sayatan Putar', 'Spinning Slash'], anim: 'spinslash' },
+    hv3: { name: ['Silang Maut', 'Deadly Cross'], desc: ['Penutup H-H-H: sayatan silang kedua senjata yang membuat lawan berdarah 3 detik (damage kecil berkala, tidak bisa mengalahkan lawan).', 'H-H-H finisher: a cross slash with both blades that makes the foe bleed for 3 seconds (small damage over time, cannot KO).'],
+      anim: 'xslash', box: [.1, 1.45, .6, 1.8], fx: { bleed: 3 }, vis: 'xslash' },
+    hl: { name: ['Tusukan Kilat', 'Flash Thrust'], desc: ['H-L: menerjang lurus ±3 m dengan rapier, menembus lawan dan mendarat di belakangnya.', 'H-L: lunges ~3 m with the rapier, piercing through the foe and landing behind them.'],
+      anim: 'thrust', ac: .14, box: [-.3, 1.6, .7, 1.7], lunge: 14, pass: true, vis: 'flashThrust' },
+    hhl: { anim: 'thrust2' },
+    a2h: { anim: 'spinslash' }, a3hh: { anim: 'xslash', fx: { bleed: 2 } },
+    hvAir: { name: ['Hujaman Belati', 'Dagger Dive'], desc: ['Di udara + Heavy: menukik diagonal ke bawah dengan belati.', 'Air + Heavy: dives diagonally downward with the dagger.'], anim: 'dive', box: [0, 1.3, -.6, 1.2], hop: -9, lunge: 7 },
+  });
+  mv.s1 = { id: 's1', name: ['Langkah Bayangan', 'Shadow Step'], desc: ['Teleport ke belakang lawan (maks. ±5 m) dengan kebal sesaat; serangan pertama dalam 1 detik dihitung Tikam Belakang. Gagal bila lawan menempel di tepi arena.', 'Teleports behind the foe (up to ~5 m) with brief invulnerability; the first hit within 1 second counts as a Backstab. Fails if the foe is pinned at the arena edge.'],
+    anim: 'vanish', su: .12, ac: .06, re: .16, dmg: 0, spawn: 'shadowStep', inv: true, cd: 4, ai: [1.6, 5] };
+  mv.ult = { id: 'ult', name: ['Seribu Bayangan', 'Thousand Shadows'], desc: ['Umbra lenyap lalu menebas 6 kali dari sisi bergantian dan menutup dengan tusukan rapier yang melontarkan. Tidak bisa ditangkis; luput bila lawan lebih dari ±5 m di depan.', "Umbra vanishes, slashes 6 times from alternating sides, then finishes with a launching rapier thrust. Can't be blocked; misses if the foe is more than ~5 m ahead."],
+    anim: 'vanish', su: .35, ac: 1.35, re: .45, dmg: 0, spawn: 'thousand', ult: true, inv: true, ai: [0, 4.5] };
   return mv;
 }
 
@@ -266,6 +298,13 @@ export const CHARS: CharDef[] = [
     look: { h: 1.02, bulk: 1.12, sh: 1.12, skin: 0x8d5a3b, c1: 0x2a2a36, c2: 0xd3202e, hair: 0x1a120c, style: 'afro' },
     moves: kitingMoves(),
   },
+  {
+    id: 'umbra', name: 'Umbra', elem: 'bayangan', price: 700, backstab: true,
+    role: ['Pembunuh', 'Assassin'], style: ['Tercepat tapi rapuh: menusuk dengan rapier dari jarak menengah, lalu teleport ke belakang lawan. Pasif Tikam Belakang: serangan ke punggung lawan +20% damage.', 'Fastest but fragile: rapier thrusts from mid range, then teleports behind the foe. Passive Backstab: hits to the foe\'s back deal +20% damage.'],
+    hp: 880, spd: 5.6, atk: 1.12, def: .85, jump: 12.5, tempo: .82, stats: [4, 5, 1, 3],
+    look: { h: 1, bulk: .9, sh: .95, skin: 0xe9c6a8, c1: 0x3b2d5e, c2: 0xc86bff, hair: 0xd6d9ec, style: 'glb' },
+    moves: umbraMoves(),
+  },
 ];
 
 // Bos Mode Cerita: berganti elemen secara berurutan (pola yang bisa dipelajari).
@@ -328,11 +367,11 @@ export const STORY: Stage[] = [
   { opp: 'zephyr', arena: 'awan', level: 1, text: ['Di Puncak Awan, satu langkah salah berarti jatuh.', 'On the Cloud Summit, one wrong step means a fall.'] },
   { opp: 'pyrra', arena: 'magma', level: 1, text: ['Perempat final. Pyrra membakar semangat di Kawah Magma.', 'Quarterfinal. Pyrra burns bright in the Magma Crater.'] },
   { opp: 'voltrix', arena: 'menara', level: 2, text: ['Badai menyambut di puncak menara. Voltrix menyerang lebih dulu.', 'A storm greets you atop the spire. Voltrix strikes first.'] },
-  { opp: 'terrok', arena: 'gunung', level: 2, text: ['Semifinal. Terrok kembali, kali ini tanpa menahan diri.', 'Semifinal. Terrok returns, holding nothing back.'] },
+  { opp: 'umbra', arena: 'gunung', level: 2, text: ['Semifinal. Sosok bertudung muncul dari bayangan reruntuhan: Umbra, sang assassin.', 'Semifinal. A hooded figure steps out of the ruins\' shadows: Umbra, the assassin.'] },
   { opp: 'rival', arena: 'rival', level: 2, text: ['Final. Lawan yang elemennya menekan elemenmu.', 'The final. A foe whose element counters yours.'] },
   { opp: 'omnis', arena: 'magma', level: 2, text: ['Omnis, penguasa semua elemen, turun ke arena. Pelajari polanya.', 'Omnis, master of all elements, enters the arena. Learn the pattern.'] },
 ];
-export const ELEM_ARENA: Record<Elem, string> = { air: 'kuil', api: 'magma', batu: 'gunung', angin: 'awan', petir: 'menara', tumbuhan: 'hutan', netral: 'dojo' };
+export const ELEM_ARENA: Record<Elem, string> = { air: 'kuil', api: 'magma', batu: 'gunung', angin: 'awan', petir: 'menara', tumbuhan: 'hutan', netral: 'dojo', bayangan: 'dojo' };
 /** Rival final: karakter yang elemennya kuat melawan elemen pemain. */
 export function rivalOf(c: CharDef): CharDef {
   // elemen netral tidak punya penekan: rival final = Terrok, petarung jarak dekat yang paling kuat

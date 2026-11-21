@@ -1,4 +1,5 @@
 // Elemental Clash — alur layar dan loop game.
+import { loadModels } from './gfx/glbrig';
 import './style.css';
 import { ARENAS, BOSS, BOT_LEVELS, CHARS, CharDef, ELEMS, ELEM_ARENA, STORY, arenaById, charById, elemMul, hex, rivalOf } from './data';
 import { Match, Ev } from './game/match';
@@ -56,8 +57,9 @@ function endFight() { ext = null; if (!fight) return; fight.hud?.destroy(); figh
 
 // ---------- splash ----------
 async function splash() {
-  show(`<div class="logo">Elemental<b>Clash</b></div><div class="elrow">${Object.keys(ELEMS).filter(e => e !== 'netral').map(e => icon(e as any)).join('')}</div>
+  show(`<div class="logo">Elemental<b>Clash</b></div><div class="elrow">${Object.keys(ELEMS).filter(e => e !== 'netral' && e !== 'bayangan').map(e => icon(e as any)).join('')}</div>
     <div class="load"><i></i></div><div class="mut" id="lt">${T('Memeriksa data simpanan…', 'Checking save data…')}</div>`, 'splash');
+  await loadModels(); // model GLB (Umbra) harus siap sebelum potret karakter dibuat
   const jobs: (() => void)[] = [...CHARS, BOSS].map(c => () => { portraits[c.id] = stage.thumbChar(c); });
   for (const a of ARENAS) jobs.push(() => { athumbs[a.id] = stage.thumbArena(a.id); });
   for (let i = 0; i < jobs.length; i++) { jobs[i](); $('.load i').style.width = (i + 1) / jobs.length * 100 + '%'; await new Promise(r => setTimeout(r, 0)); }
@@ -310,6 +312,9 @@ function onFightEvent(e: Ev) {
     case 'charged': sound.elem(e.f.elem, .8); break;
     case 'emote': if (e.f.emo === 4) laughFx(e.f); break;
     case 'jump': sound.jump(); break; case 'land': sound.land(e.slam); break; case 'dash': sound.dash(); break; case 'heal': sound.heal(); break;
+    case 'blink': sound.blink(); break;
+    case 'backstab': sound.stab(); hud?.notice(T('Tikam Belakang!', 'Backstab!'), hex(ELEMS.bayangan.acc), .8); break;
+    case 'shadowSlash': sound.elem('bayangan', .9); break;
     case 'pillarBreak': sound.boom(); hud?.notice(T('Pilar hancur!', 'Pillar destroyed!'), '#e0b955', 1.4); break;
   }
 }
@@ -320,6 +325,7 @@ const ANIM_NAME: Record<string, [string, string]> = {
   spinkick: ['Tendangan Putar', 'Spinning Back Kick'], teep: ['Teep', 'Teep'], kick: ['Tendangan', 'Kick'], superman: ['Superman Punch', 'Superman Punch'], elbow: ['Sikutan', 'Elbow'],
   gknee: ['Lutut Bara', 'Ember Knee'], spinfist: ['Tinju Putar', 'Spinning Backfist'], sweep: ['Sapuan Akar', 'Root Sweep'], crescent: ['Tendangan Kipas', 'Crescent Kick'],
   elbowdown: ['Sikut Turun', 'Downward Elbow'], lowkick: ['Tendangan Betis', 'Calf Kick'], flyknee: ['Lutut Terbang', 'Flying Knee'], takedown: ['Takedown', 'Takedown'], gnp: ['Ground & Pound', 'Ground & Pound'], overhand: ['Overhand', 'Overhand'],
+  thrust: ['Tusukan', 'Thrust'], thrust2: ['Tusukan Ganda', 'Double Thrust'], upthrust: ['Tikaman Naik', 'Rising Stab'], slash: ['Sayatan Belati', 'Dagger Slash'], spinslash: ['Sayatan Putar', 'Spinning Slash'], xslash: ['Silang Maut', 'Deadly Cross'],
 };
 const hvChain = (c: CharDef) => (['hv', 'hv2', 'hv3'] as const).map(id => { const m = c.moves[id]; return tr(m.desc ? m.name! : ANIM_NAME[m.anim] || [m.anim, m.anim]); }).join(', ');
 /** Semua rantai kombo karakter (L-L-L, H-L, ...), ditelusuri dari cabang data gerakannya. */
@@ -342,7 +348,7 @@ function movesHtml(c: CharDef) {
     <div class="mv"><b>${T('Serangan Ringan', 'Light Attack')}</b><span>${T('Tekan beruntun untuk kombo jab, cross, hook. Di udara: tendangan lompat. Sambil menunduk: sapuan.', 'Tap repeatedly for a jab, cross, hook combo. In the air: jump kick. While crouching: sweep.')}</span></div>
     <div class="mv"><b>${T('Serangan Berat', 'Heavy Attack')}</b><span><strong>${tr(c.moves.hv.name!)}</strong> — ${T(`Tekan beruntun untuk kombo ${hvChain(c)}: ritmenya lebih lambat dari serangan ringan tapi kuat, serangan terakhir menjatuhkan lawan. Di udara: tendangan menukik. Sambil menunduk: pukulan ke atas, ampuh melawan lompatan.`, `Tap repeatedly for a ${hvChain(c)} combo: slower rhythm than light attacks but strong, the last hit knocks the foe down. In the air: diving kick. While crouching: rising strike, great against jump-ins.`)}</span></div>
     ${(['s1', 'ult'] as const).map((k, i) => `<div class="mv"><b>${[T('Spesial', 'Special'), T('Pamungkas', 'Ultimate')][i]}</b><span><strong>${tr(c.moves[k].name!)}</strong> — ${tr(c.moves[k].desc || ['', ''])}${c.moves[k].cd ? ` <span class="mut">(${c.moves[k].cd} ${T('dtk', 's')})</span>` : ''}</span></div>`).join('')}
-    ${(['a2', 'a3', 'a4', 'a3h', 'hv', 'hv3', 'hhl', 'gnp'] as const).filter(k => c.moves[k]?.desc).map(k => `<div class="mv"><b>${T('Ciri khas', 'Signature')}</b><span><strong>${tr(c.moves[k].name!)}</strong> — ${tr(c.moves[k].desc!)}</span></div>`).join('')}
+    ${(['a2', 'a3', 'a4', 'a3h', 'hv', 'hv3', 'hhl', 'hl', 'hvAir', 'gnp'] as const).filter(k => c.moves[k]?.desc).map(k => `<div class="mv"><b>${T('Ciri khas', 'Signature')}</b><span><strong>${tr(c.moves[k].name!)}</strong> — ${tr(c.moves[k].desc!)}</span></div>`).join('')}
     <div class="mv"><b>${T('Kombo', 'Combos')}</b><span>${combos(c).map(([k, n]) => `<strong>${k}</strong> ${n}`).join(' · ')} <span class="mut">(L = ${T('ringan', 'light')}, H = ${T('berat', 'heavy')})</span></span></div>
     <div class="mv"><b>${T('Tahan penutup', 'Hold finisher')}</b><span>${T('Tahan tombol pukulan ke-3: Light = rentetan pukulan yang menahan lawan; Heavy = pukulan charged yang menjebol tangkisan.', 'Hold the 3rd button: Light = a flurry that keeps the foe stunned; Heavy = a charged blow that breaks guard.')}</span></div>
     <div class="mv"><b>${T('Tangkis', 'Block')}</b><span>${T('Menahan 85% damage. Tiap serangan yang ditahan memakai stamina; stamina habis = tangkisan jebol. Saat terjatuh atau terlempar: tekan untuk langsung bangun dan kebal sesaat, seperti dash (1 stamina).', 'Blocks 85% of damage. Each blocked hit costs stamina; at zero your guard breaks. While knocked down or airborne: tap to get up instantly with brief invulnerability, like dash (1 stamina).')}</span></div>

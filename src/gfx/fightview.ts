@@ -39,8 +39,8 @@ function buildGolem() {
 const ROCK_MATS = [0x6b5440, 0x8a6a4a].map(color => new THREE.MeshLambertMaterial({ color, flatShading: true }));
 
 class FighterView {
-  model: CharModel; shadow: THREE.Mesh; target = P(); yaw: number; flashT = 0; walkPh = 0; lastX: number; lastHit = 0; alt = false;
-  aura: THREE.Mesh; auraOn = false; hitJ = 0; hitK = 0; lash = new THREE.Group();
+  model: CharModel; shadow: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>; target = P(); yaw: number; flashT = 0; walkPh = 0; lastX: number; lastHit = 0; alt = false;
+  aura: THREE.Mesh; auraOn = false; hitJ = 0; hitK = 0; lash = new THREE.Group(); reveal = 0;
   private ctx: AnimCtx = { state: 'idle', u: 0, st: 0, t: 0, vy: 0, walkPh: 0, back: false, landed: false, alt: false };
   constructor(public f: Fighter, par: THREE.Group, alt = false) {
     this.model = new CharModel(f.def, f.elem, alt);
@@ -80,6 +80,10 @@ class FighterView {
     // dibanting terbalik: angkat badan secukupnya agar kepala menyentuh lantai, bukan tenggelam (badan menekuk di pose)
     const flip = f.thrown ? Math.max(0, -Math.cos(md.pose[4] * Math.PI / 180) * 1.55 * md.scale - f.y) : 0;
     md.group.position.set(f.x, f.y + flip, 0);
+    // Seribu Bayangan: Umbra tak terlihat, hanya muncul sekilas tiap tebasan
+    this.reveal = Math.max(0, this.reveal - rdt);
+    const hidden = f.cloak > 0 && this.reveal <= 0; md.group.visible = !hidden; this.shadow.material.opacity = hidden ? 0 : .35;
+    if (f.cloak > 0 && Math.random() < .6) fx.one(f.x + rnd(-.4, .4), f.y + rnd(.2, 1.8), .2, rnd(-.4, .4), rnd(.3, 1), 0, .5, .2, Math.random() < .3 ? ELEMS.bayangan.acc : 0x1d1530, -.3, true);
     // kena pukul: badan bergetar selama hitstop lalu gepeng sesaat dan memantul kembali
     if (this.hitJ > 0) {
       this.hitJ = Math.max(0, this.hitJ - rdt); const p = this.hitJ / this.hitK;
@@ -124,6 +128,9 @@ class FighterView {
       if (Math.random() < .7) fx.one(tx, ty, 0, f.face * rnd(.5, 2), rnd(0, 2), rnd(-.5, .5), .35, .1, ELEMS[f.elem].acc, 6);
     }
     if (f.burn > 0 && Math.random() < .7) fx.one(f.x + rnd(-.3, .3), cy + rnd(-.6, .5), .2, rnd(-.3, .3), rnd(1, 2.2), 0, .4, .2, Math.random() < .5 ? 0xff5a1f : 0xffd23a, -1);
+    if (f.bleed > 0 && Math.random() < .5) fx.one(f.x + rnd(-.25, .25), cy + rnd(-.3, .4), .25, rnd(-.6, .6), rnd(0, 1.2), 0, .5, .07, Math.random() < .7 ? 0xc0102c : 0x6a0a1e, 9, true); // berdarah: tetesan jatuh
+    // tusukan kilat: bayangan sisa (afterimage) memanjang di belakang selama menerjang
+    if (lmv?.vis === 'flashThrust' && f.mt >= f.su * .5 && f.mt < f.su + f.ac) for (let i = 0; i < 4; i++) fx.one(f.x - f.face * rnd(0, 1.2), f.y + rnd(.3, 1.7), rnd(-.2, .2), -f.face * rnd(1, 3), 0, 0, .3, rnd(.12, .2), i % 2 ? ELEMS.bayangan.acc : 0x2a1f44, 0, true);
     if (f.slow > 0 && Math.random() < .4) fx.one(f.x + rnd(-.4, .4), f.y + rnd(.1, .7), .2, 0, rnd(-.4, -.1), 0, .6, .12, 0x58d68a, 0, true);
     if (f.root > 0 && Math.random() < .6) fx.one(f.x + rnd(-.45, .45), f.y + rnd(0, .9), .25, 0, rnd(.2, .8), 0, .5, .13, Math.random() < .5 ? 0x7b4f2c : 0x2fc46c, 0, true);
     if (f.energy >= 100 && Math.random() < .5) fx.one(f.x + rnd(-.4, .4), f.y + rnd(0, .4), rnd(-.3, .3), 0, rnd(1.5, 3), 0, .5, .1, ELEMS[f.elem].acc);
@@ -340,6 +347,12 @@ export class FightView {
           if (!e.att.move.multi) this.spikes(X, 1.2, e.dir, 4, 1, .6);
           this.shake = Math.max(this.shake, e.att.move.multi ? .25 : .6);
         }
+        // silang maut / tebasan bayangan kena: dua sayatan menyilang (merah gelap = berdarah)
+        if ((e.att?.move?.vis === 'xslash' || e.att?.move?.vis === 'shadowCut') && e.kind !== 'block') {
+          const red = e.att.move.vis === 'xslash';
+          fx.slash(e.x, e.y + .25, e.dir, red ? 0xff3355 : 0xffffff, 1.5, .22); fx.slash(e.x, e.y - .15, -e.dir, ELEMS.bayangan.acc, 1.5, .22);
+          if (red) fx.burst(e.x, e.y, .3, 22, 0xc0102c, 5, .6, .09, { g: 14, solid: true });
+        }
         if (e.fx?.shock && e.kind === 'hit') fx.bolt(e.def.x, e.def.y + 2.4, e.def.y, .3, ELEMS.petir.acc, .3, .05);
         break;
       }
@@ -375,6 +388,19 @@ export class FightView {
       case 'elemShift': this.views[e.f.idx].model.setElem(e.f.elem); fx.ring(e.f.x, e.f.y + 1.1, .2, ELEMS[e.f.elem as Elem].col, .3, 2.6, .5, false); fx.burst(e.f.x, e.f.y + 1.1, .2, 30, ELEMS[e.f.elem as Elem].col, 6, .6, .16); break;
       case 'fallStart': fx.burst(e.f.x, .2, .2, 14, 0xffffff, 4, .5, .2, { solid: true }); break;
       case 'round': this.cine = null; break;
+      // ---- Umbra ----
+      case 'blink': { // asap di titik asal & tujuan
+        for (const x of [e.from, e.to]) { fx.burst(x, 1, .2, 26, 0x1d1530, 3, .55, .3, { up: 1.2, solid: true, spread: .3 }); fx.burst(x, 1, .2, 14, ELEMS.bayangan.acc, 6, .3, .1, { drag: 4 }); }
+        fx.ring(e.to, .06, 0, ELEMS.bayangan.col, .3, 1.4, .3); break;
+      }
+      case 'blinkFail': fx.burst(e.f.x, 1, .2, 10, 0x1d1530, 2, .4, .25, { solid: true }); break;
+      case 'backstab': fx.flash(e.x, e.y, .4, ELEMS.bayangan.acc, 1.2, .16); fx.slash(e.x, e.y + .15, e.f.face, 0xffffff, 1.4, .2); fx.ring(e.x, e.y, .3, ELEMS.bayangan.acc, .2, 1.6, .25, false, .08); break;
+      case 'shadowSlash': {
+        const v = this.views[e.f.idx]; v.reveal = .09;
+        fx.slash(e.x, e.y + (e.i % 2 ? .2 : -.1), e.i % 2 ? 1 : -1, e.i % 2 ? ELEMS.bayangan.acc : 0xffffff, 1.6, .22);
+        fx.burst(e.x, e.y, .3, 10, 0x1d1530, 3, .4, .22, { solid: true }); this.shake = Math.max(this.shake, .2); break;
+      }
+      case 'shadowFinish': this.views[e.f.idx].reveal = .5; fx.flash(e.x, e.y, .4, ELEMS.bayangan.acc, 2.4, .25); fx.ring(e.x, e.y, .3, ELEMS.bayangan.acc, .3, 3, .4, false); fx.burst(e.x, e.y, .3, 40, 0x1d1530, 6, .7, .28, { solid: true, up: 1 }); this.shake = .6; this.av.flashLight = .4; break;
     }
     this.onEvent(e);
   }
