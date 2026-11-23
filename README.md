@@ -132,6 +132,58 @@ frame (busur tegak, anak panah dari kepalan kanan ke busur); tempat anak panah d
 npm run test:ulrak -- 150   # bonus jarak, panah vs lawan menunduk, Hujan Panah di 7 arena, lompat mundur di tepi, rasio menang
 ```
 
+## Model baru Pyrra, Sylva, Terrok (CR-007)
+
+Tiga karakter awal memakai model GLB (gameplay tidak berubah). `npm run asset` mengubah:
+- `fire-cultist-base.glb` → `public/models/pyrra.glb`: jubah merah tua dipotong selutut, kulit hangat, kaki dipertebal
+  dengan pembalut betis; tudung dilepas dan diganti rambut api di `glbrig.ts`. Menang & emote memutar klip *Dance*.
+- `root-colossus-base.glb` → `public/models/sylva.glb`: kulit kayu hangat, daun hijau segar, bunga merah muda, mata menyala.
+- `furnace-golem-base.glb` → `public/models/terrok.glb`: lava jadi batu abu-cokelat berurat emas, inti dada amber menyala.
+
+Warna jingga/amber sangat terang di warna verteks otomatis menyala (aturan "bara" di `glowShader`). Pertandingan cermin:
+Pyrra api biru, Sylva daun gugur (pergeseran hue di shader), Terrok batu kebiruan. Bentuk prosedural lama (`look.base`)
+tampil bila model gagal dimuat.
+
+## Arena Jalan Kota (CR-008)
+
+Arena kedelapan, netral (tanpa bonus elemen), 300 koin: jalan raya kota saat senja dengan ruko, neon, lampu jalan,
+lampu lalu lintas, gedung berjendela menyala, dan jalan layang. Semua prosedural di `arenas.ts` (jendela gedung jauh
+memakai satu tekstur kanvas). Efek *Motor Ngebut*: 5 dtk setelah ronde mulai lalu tiap 10 dtk, klakson + lampu merah +
+sorot lampu depan 1,5 dtk lebih dulu, lalu motor melintas 13 m/s setinggi 0–0,8 m: 45 damage dan terlempar; menunduk
+tetap kena, tangkis hanya chip, lompat lolos. Bot Mahir ke atas berhenti menyerang saat klakson dan melompati motor.
+
+```bash
+npm run test:kota -- 40   # jadwal & arah motor, berdiri/menunduk/tangkis, jendela lompat tiap karakter, bot menghindar
+```
+
+## Arena Oktagon (CR-009)
+
+Arena kesembilan, netral, 300 koin: kandang segi delapan bergaya laga MMA (tanpa merek pihak ketiga). Lantai kanvas
+dengan logo Elemental Clash, pagar kawat (panel depan tidak digambar agar kamera bebas), rangka lampu sorot, layar besar,
+tribun penonton bersorak (InstancedMesh), dan kilatan kamera. Efek *Benturan Pagar*: petarung yang terlempar ke pagar
+dengan kecepatan ≥ 4 m/s kena 25 damage tambahan (dibagi pertahanan), memantul ke tengah, dan masih bisa dikejar;
+sekali per serangan, tidak berlaku untuk dorongan biasa atau di mode murni.
+
+```bash
+npm run test:oktagon   # benturan kiri/kanan, damage, pantulan, sekali per serangan, pemicu, K.O., pertandingan bot
+```
+
+## Sifu Wing, guru Wing Chun (CR-010)
+
+Karakter Bela Diri, 700 koin. Model GLB dari `human-assassin-base.glb` (`npm run asset -- sifu`): atasan jubah
+changshan; rok jubah berkulit yang ikut paha, tempurung kepala, rambut pendek, dan kancing simpul dibuat di `glbrig.ts`
+(model dasar hanya punya pelat wajah). Gaya prosedural `sifu` menjadi cadangan. Nama kerja
+"IPMAN" hanya inspirasi gaya; nama dan wajah dibuat generik. Kombo L-L-L ditutup *Pukulan Beruntun* (±6 pukulan,
+`multi`), H-H-H ditutup *Dorongan Telapak Ganda*. Spesial *Pukulan Satu Inci* menjebol tangkisan dan melempar jauh.
+Pamungkas *Seratus Pukulan* (`flurry`): terjangan yang tidak bisa ditangkis, 8 pukulan terkunci, lalu penutup melempar.
+Pasif *Tangkis Lekat* (`parry`): tangkis yang ditekan ≤ 0,2 dtk sebelum kena menepis tanpa damage dan stamina,
+penyerang jarak dekat terhuyung 0,55 dtk; jeda 0,5 dtk antartekanan; pamungkas dan bantingan tidak bisa ditepis.
+Bot Mahir ke atas menunda tekanan tangkis agar jatuh di jendela tepis lalu langsung membalas.
+
+```bash
+npm run test:sifu -- 60   # jendela & jeda tepis, proyektil, balasan, jurus, pamungkas, bot, rasio menang per lawan
+```
+
 ## Android
 
 Proyek Android ada di `android/` (landscape, layar penuh imersif, minSdk 26 = Android 8).
@@ -148,7 +200,7 @@ iOS: jalankan `npm i @capacitor/ios && npx cap add ios` di macOS dengan Xcode, l
 
 | Lokasi | Isi |
 | --- | --- |
-| `src/data.ts` | Elemen, 11 karakter + bos, jurus, 7 arena, 4 tingkat bot, tangga Mode Cerita |
+| `src/data.ts` | Elemen, 12 karakter + bos, jurus, 9 arena, 4 tingkat bot, tangga Mode Cerita |
 | `src/game/` | Logika murni tanpa grafis: `fighter.ts` (state petarung), `match.ts` (hit, ronde, efek arena), `bot.ts` (AI) |
 | `src/gfx/` | `character.ts` (model + rangka + animasi), `glbrig.ts` (karakter dari model GLB), `arenas.ts`, `fx.ts` (partikel), `fightview.ts` (kamera, efek jurus), `stage.ts` (renderer, kualitas) |
 | `src/ui/` | HUD, kontrol sentuh/keyboard, ikon elemen, `controller.ts` (mode HP kontroler) |

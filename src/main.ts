@@ -303,10 +303,12 @@ function onFightEvent(e: Ev) {
     case 'ult': hud?.ult(e.f); sound.ult(); if (e.f.def.moves.ult.spawn === 'horde') sound.whistle(); vibrate(80); buzz(e.f.idx, 'ult'); break;
     case 'entFire': { const v = e.e.vis; if (v === 'strike') sound.thunder(); else if (v === 'eruption' || v === 'quake' || v === 'lava') sound.boom(); else if (e.e.elem && v !== 'trap') sound.elem(e.e.elem, .8); break; }
     case 'ent': if (!e.e.owner && e.e.delay > .5) { sound.warn(); if (e.e.vis === 'lava') hud?.notice(T('Lava menyembur di tepi arena!', 'Lava bursts at the edges!'), '#ff5a1f'); if (e.e.vis === 'aroots') hud?.notice(T('Akar muncul!', 'Roots are sprouting!'), '#1fae5e', 1.4); } break;
-    case 'warn': sound.warn(); hud?.notice(T('Ombak datang dari ', 'Wave incoming from the ') + (e.dir > 0 ? T('kiri', 'left') : T('kanan', 'right')) + T('! Lompati.', '! Jump over it.'), '#1fc7c1'); break;
+    case 'warn': if (e.kind === 'motor') { sound.horn(); hud?.notice(T('Motor ngebut dari ', 'Speeding bike from the ') + (e.dir > 0 ? T('kiri', 'left') : T('kanan', 'right')) + T('! Lompati.', '! Jump over it.'), '#ffb02e'); break; }
+      sound.warn(); hud?.notice(T('Ombak datang dari ', 'Wave incoming from the ') + (e.dir > 0 ? T('kiri', 'left') : T('kanan', 'right')) + T('! Lompati.', '! Jump over it.'), '#1fc7c1'); break;
     case 'wind': if (e.v) { sound.elem('angin', 1); hud?.notice(T('Angin kencang ', 'Strong wind ') + (e.v > 0 ? '→→' : '←←'), '#6fe3b8', 3.5); } break;
     case 'elemShift': hud?.notice(`Omnis → ${tr(ELEMS[e.f.elem as keyof typeof ELEMS].name)}`, hex(ELEMS[e.f.elem as keyof typeof ELEMS].col), 2.5); sound.elem(e.f.elem, 1); break;
-    case 'ko': sound.ko(); vibrate(120); hud?.msg('K.O.', '', 1.6, '#ff5b5b'); break;
+    case 'cageSlam': sound.boom(); sound.crowd(); vibrate(60); hud?.notice(T('Benturan Pagar!', 'Cage Slam!'), '#e9e6e0', .9); break;
+    case 'ko': sound.ko(); if (m.arena.id === 'oktagon' && !m.pure) sound.crowd(1.6); vibrate(120); hud?.msg('K.O.', '', 1.6, '#ff5b5b'); break;
     case 'roundEnd': if (e.reason === 'time') hud?.msg(e.winner < 0 ? T('Seri', 'Draw') : T('Waktu Habis', 'Time Up'), e.winner < 0 ? T('Ronde diulang', 'Round replayed') : '', 1.6); else if (e.reason === 'ring') { hud?.msg('Ring Out!', '', 1.6, '#6fe3b8'); sound.ko(); } break;
     case 'matchEnd': f.ctls.forEach(c => c.enabled = false); if (f.mirror) break; setTimeout(() => fight === f && (app.mode === 'tour' ? ext?.end(e.winner, [...m.wins]) : app.mode === 'versus' ? vsResult(e.winner) : result(e.winner === 0)), 900); break;
     case 'charged': sound.elem(e.f.elem, .8); break;
@@ -315,6 +317,9 @@ function onFightEvent(e: Ev) {
     case 'blink': sound.blink(); break;
     case 'airJump': case 'wallJump': sound.jump(); break;
     case 'markHit': sound.stab(); break;
+    case 'parry': sound.parry(); if (isLocal(e.f.idx)) vibrate(25); hud?.notice(T('Tepis!', 'Parry!'), '#fff4d6', .7); break;
+    case 'chainPunch': sound.hit(false, null, e.i + 1); break;
+    case 'inchFinish': sound.boom(); break;
     case 'farShot': sound.stab(); hud?.notice(T('Tembakan Jauh!', 'Long Shot!'), hex(ELEMS.angin.col), .7); break;
     case 'roofLand': sound.whoosh(2); break;
     case 'entEnd': if (e.e.vis === 'flask') sound.glass(); break;
@@ -335,6 +340,7 @@ const ANIM_NAME: Record<string, [string, string]> = {
   flipkick: ['Tendangan Salto', 'Flip Kick'],
   headbutt: ['Seruduk Kepala', 'Headbutt'], stabdive: ['Lompatan Tikam', 'Leaping Stab'], bite: ['Gigitan', 'Bite'],
   shoot: ['Tembakan', 'Shot'], backshot: ['Tembakan Mundur', 'Retreat Shot'], airshoot: ['Tembakan Udara', 'Air Shot'],
+  chain: ['Pukulan Beruntun', 'Chain Punches'], inch: ['Pukulan Satu Inci', 'One-Inch Punch'], palms: ['Dorongan Telapak', 'Palm Strike'],
   thrust: ['Tusukan', 'Thrust'], thrust2: ['Tusukan Ganda', 'Double Thrust'], upthrust: ['Tikaman Naik', 'Rising Stab'], slash: ['Sayatan Belati', 'Dagger Slash'], spinslash: ['Sayatan Putar', 'Spinning Slash'], xslash: ['Silang Maut', 'Deadly Cross'],
 };
 const hvChain = (c: CharDef) => (['hv', 'hv2', 'hv3'] as const).map(id => { const m = c.moves[id]; return tr(m.desc ? m.name! : ANIM_NAME[m.anim] || [m.anim, m.anim]); }).join(', ');
@@ -362,6 +368,7 @@ function movesHtml(c: CharDef) {
     <div class="mv"><b>${T('Kombo', 'Combos')}</b><span>${combos(c).map(([k, n]) => `<strong>${k}</strong> ${n}`).join(' · ')} <span class="mut">(L = ${T('ringan', 'light')}, H = ${T('berat', 'heavy')})</span></span></div>
     <div class="mv"><b>${T('Tahan penutup', 'Hold finisher')}</b><span>${T('Tahan tombol pukulan ke-3: Light = rentetan pukulan yang menahan lawan; Heavy = pukulan charged yang menjebol tangkisan.', 'Hold the 3rd button: Light = a flurry that keeps the foe stunned; Heavy = a charged blow that breaks guard.')}</span></div>
     <div class="mv"><b>${T('Tangkis', 'Block')}</b><span>${T('Menahan 85% damage. Tiap serangan yang ditahan memakai stamina; stamina habis = tangkisan jebol. Saat terjatuh atau terlempar: tekan untuk langsung bangun dan kebal sesaat, seperti dash (1 stamina).', 'Blocks 85% of damage. Each blocked hit costs stamina; at zero your guard breaks. While knocked down or airborne: tap to get up instantly with brief invulnerability, like dash (1 stamina).')}</span></div>
+    ${c.parry ? `<div class="mv"><b>${T('Pasif', 'Passive')}</b><span><strong>${T('Tangkis Lekat', 'Sticky Hands')}</strong> — ${T('Tekan tangkis tepat sebelum serangan kena (±0,2 detik) untuk menepis: tanpa damage dan tanpa stamina, penyerang jarak dekat terhuyung sehingga bisa langsung dibalas. Pamungkas dan bantingan tidak bisa ditepis.', 'Tap block right before a hit lands (~0.2 s) to parry: no damage, no stamina, and a melee attacker staggers so you can counter at once. Ultimates and throws cannot be parried.')}</span></div>` : ''}
     <div class="mv"><b>Dash</b><span>${T('Dengan arah: melesat cepat dan kebal sesaat. Tanpa arah: kebal di tempat. Saat terjatuh atau terlempar: lepas dari kombo. Saat terhuyung kena pukul: combo breaker (2 stamina). Memakai 1 stamina; pulih penuh dalam ±5 detik.', 'With a direction: a quick burst with brief invulnerability. Without: invulnerable in place. While knocked down or airborne: break free. While staggered: combo breaker (2 stamina). Costs 1 stamina; fully recovers in about 5 seconds.')}</span></div></div>`;
 }
 function pause(by = -1) {

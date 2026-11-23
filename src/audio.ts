@@ -10,6 +10,8 @@ const MUSIC: Record<string, { root: number; scale: number[]; bpm: number; wave: 
   awan: { root: 130.8, scale: [0, 2, 4, 7, 9, 12, 14], bpm: 124, wave: 'sine', prog: [0, 3, 4, 2] },
   hutan: { root: 103.8, scale: [0, 2, 3, 5, 7, 9, 10], bpm: 92, wave: 'triangle', prog: [0, 2, 5, 4] },
   menara: { root: 92.5, scale: [0, 1, 4, 5, 7, 8, 11], bpm: 140, wave: 'square', prog: [0, 0, 1, 4] },
+  kota: { root: 98, scale: [0, 3, 5, 7, 10, 12, 15], bpm: 118, wave: 'square', prog: [0, 3, 4, 3] },
+  oktagon: { root: 82.4, scale: [0, 3, 5, 7, 10, 12, 15], bpm: 128, wave: 'sawtooth', prog: [0, 0, 3, 4] },
   dojo: { root: 110, scale: [0, 2, 5, 7, 9, 12, 14], bpm: 104, wave: 'triangle', prog: [0, 3, 0, 4] },
 };
 
@@ -81,12 +83,18 @@ class Sound {
   /** Teleport Umbra: desis asap turun-naik. */
   blink() { this.noise(.22, .25, 900, 'bandpass', 3200, 3); this.tone(260, .18, 'sine', .1, 900); }
   /** Tikam Belakang: denting tajam. */
+  /** tepisan Sifu Wing: denting tajam dua nada */
+  parry() { this.tone(1480, .09, 'triangle', .14, 2200); this.tone(2960, .12, 'sine', .07, undefined, undefined, .03); this.noise(.05, .18, 6000, 'highpass'); }
   stab() { this.tone(2200, .08, 'triangle', .12, 1500); this.noise(.06, .2, 7000, 'highpass'); }
   thunder() { this.noise(.9, .7, 2400, 'lowpass', 70); this.tone(70, .7, 'sine', .5, 30); }
   boom() { this.noise(.8, .8, 1600, 'lowpass', 60); this.tone(110, .6, 'sine', .7, 28); }
   ult() { this.tone(110, .9, 'sawtooth', .16, 880); this.noise(.9, .2, 300, 'bandpass', 5000, 2); this.tone(1760, .5, 'sine', .12, 880, undefined, .5); }
   ko() { this.tone(220, 1.1, 'sawtooth', .25, 36); this.noise(.7, .6, 2600, 'lowpass', 90); }
   warn() { this.tone(660, .1, 'square', .08); this.tone(660, .1, 'square', .08, undefined, undefined, .16); }
+  /** Klakson motor Jalan Kota: dua tiupan nada ganda. */
+  horn() { for (const at of [0, .22]) { this.tone(415, .16, 'square', .09, undefined, undefined, at); this.tone(523, .16, 'square', .07, undefined, undefined, at); } }
+  /** Sorak penonton Oktagon: desis ramai yang naik lalu meredup. */
+  crowd(k = 1) { this.noise(1.4 * k, .35, 900, 'bandpass', 1400, 1.2); this.noise(1.1 * k, .2, 2600, 'bandpass', 1800, 1.5, undefined, .08); }
   heal() { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, .22, 'sine', .11, undefined, undefined, i * .06)); }
   round() { this.tone(392, .16, 'square', .1); this.tone(523, .3, 'square', .1, undefined, undefined, .16); }
   fight() { this.tone(523, .12, 'sawtooth', .14); this.tone(784, .4, 'sawtooth', .14, undefined, undefined, .1); this.noise(.3, .2, 4000, 'highpass', undefined, 1, undefined, .1); }

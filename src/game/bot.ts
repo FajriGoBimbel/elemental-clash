@@ -73,6 +73,9 @@ export class Bot {
       return inp;
     }
     if (!me.actionable && me.state !== 'attack' && me.state !== 'jump') return inp;
+    // klakson Jalan Kota sudah berbunyi: hentikan kombo agar sempat melompati motor
+    const motorSoon = L.arena && m.motorAt > 0 && m.clock > m.motorAt - 1.2 && m.clock < m.motorAt + .5;
+    if (motorSoon && me.state === 'attack') return inp;
     // penutup kombo: kadang ditahan untuk versi hold (Heavy charged lebih sering bila lawan suka menangkis)
     const hm = me.state === 'attack' ? me.move?.hold : undefined;
     if (hm) {
@@ -82,11 +85,16 @@ export class Bot {
 
     // 1. sedang menahan tangkisan (dilepas bila lawan memulai bantingan, agar sempat dihindari di langkah 2)
     if (this.blockT > 0 && s.phase === 1 && opp.move?.grab && s.seq !== this.seenSeq) this.blockT = 0;
+    // Tangkis Lekat (Sifu Wing): tepisan berhasil → lawan terhuyung, lepas tangkisan dan langsung balas
+    if (this.blockT > 0 && me.def.parry && opp.state === 'hit' && opp.st < .2 && dist < reach + .6) { this.blockT = 0; this.counter = false; this.setPlan('combo', 1, Math.max(2, L.combo)); }
     if (this.blockT > 0) {
       this.blockT -= dt;
       if (this.blockT > 0 || (s.phase > 0 && s.phase < 3 && dist < s.reach + 1)) { inp.block = true; return inp; }
       if (this.counter) { this.counter = false; this.setPlan('combo', .9, L.combo); }
     }
+    // 2a. Tangkis Lekat (Mahir ke atas): tunda tekanan tangkis sampai serangan hampir kena agar jatuh di jendela tepis
+    const parryBot = !!me.def.parry && L.arena && me.actionable && opp.state === 'attack' && !opp.move?.grab && !opp.move?.ult && opp.seq !== this.seenSeq && Math.abs(opp.x - me.x) < (opp.move?.box ? opp.move.box[1] + (opp.move.lunge || 0) * .25 : 0) + .9;
+    if (parryBot && opp.phase === 1 && opp.su - opp.mt > .13) return inp;
     // 2. reaksi terhadap serangan
     if (s.phase > 0 && s.phase < 3 && s.seq !== this.seenSeq && dist < s.reach + .9 && me.actionable) {
       this.seenSeq = s.seq; this.react = rnd(L.react[0], L.react[1]);
@@ -97,22 +105,23 @@ export class Bot {
         if (r < (opp.move.ult ? L.dodge * .5 : L.dodge + L.block * .5)) { if (me.stam >= 1) inp.dash = true; else inp.up = true; return inp; }
       } else {
         if (L.hard && me.stam >= 1 && Math.random() < .35) { inp.dash = true; this.setPlan('combo', 1); return inp; } // kebal di tempat lalu balas
-        if (r < L.block && canBlock) { this.blockT = .3; this.counter = Math.random() < L.punish; inp.block = true; return inp; }
+        if (r < L.block + (parryBot ? .3 : 0) && (canBlock || parryBot)) { this.blockT = .3; this.counter = Math.random() < L.punish; inp.block = true; return inp; }
         if (r < L.block + L.dodge && me.stam >= 1) { inp.dash = true; if (Math.abs(me.x - to * 2) < edge) inp.mx = -to; return inp; } // terpojok: kebal di tempat
       }
     }
     // 3. proyektil dan zona yang ditandai
     if (me.actionable) for (const e of m.ents) {
-      if (e.owner === me || e.t < this.react || e.pushOnly && !L.arena) continue;
+      if (e.owner === me || (e.owner || e.pushOnly) && e.t < this.react || e.pushOnly && !L.arena) continue; // motor sudah diberi klakson: tanpa jeda reaksi
       if (!e.owner && !L.arena) continue;
       if (e.golem) continue; // golem ditangani terpisah di bawah
       if (e.kind === 'proj') {
-        const tti = (me.x - e.x) / (e.vx || 1e-3);
-        if (tti < 0 || tti > .45) continue;
+        const tti = (me.x - e.x) / (e.vx || 1e-3), haz = !e.owner && !e.pushOnly; // haz = motor Jalan Kota
+        if (tti < 0 || tti > (haz ? 1.2 : .45)) continue;
         if (!this.seenEnt.has(e.id)) {
           this.seenEnt.add(e.id); const r = Math.random();
-          (e as any)._b = e.pushOnly ? (r < L.dodge + .4 ? 'j' : '') : r < L.block ? 'b' : r < L.block + L.dodge ? 'j' : '';
+          (e as any)._b = e.pushOnly ? (r < L.dodge + .4 ? 'j' : '') : !e.owner ? (r < L.dodge + .45 ? 'j' : r < L.dodge + .45 + L.block * .4 ? 'b' : '') : r < L.block ? 'b' : r < L.block + L.dodge ? 'j' : ''; // motor Jalan Kota: utamakan lompat
         }
+        if (haz && tti > .27) { if ((e as any)._b) return inp; continue; } // tunggu di tempat, lompat tepat sebelum motor lewat
         if ((e as any)._b === 'b') { inp.block = true; return inp; }
         if ((e as any)._b === 'j') { inp.up = true; return inp; }
       } else if (e.t < e.delay + e.life && Math.abs(me.x - e.x) < e.w / 2 + .6 && e.w < 8) {
@@ -123,6 +132,8 @@ export class Bot {
         }
       }
     }
+    // 3a. klakson Jalan Kota sudah berbunyi: jangan memulai serangan sampai motor datang
+    if (motorSoon && me.actionable) return inp;
     // 3b. golem pemanggilan lawan: tangkis/hindari hantamannya, atau hancurkan bila menghalangi
     const gol = m.ents.find(e => e.golem && !e.dead && e.owner === opp);
     if (gol && L.combo >= 2) {

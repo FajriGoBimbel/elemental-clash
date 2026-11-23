@@ -53,6 +53,9 @@ const S0 = P();
 const GNP_K: PoseSpec = { y: -.05, lean: 48, lL: [12, 100, 28], lR: [12, 100, 28], twist: 0, hdT: 0, hd: 10 };
 const GNP_C = [80, 25, 135], GNP_X = [62, 4, 6];
 const atk = (wind: PoseSpec, hit: PoseSpec, tw = .75): [number, Pose][] => [[0, S0], [tw, P(wind)], [1.08, P(hit)], [2.05, P(hit)], [3, S0]];
+/** Pose pukulan beruntun: 0 = siaga di garis tengah, 1 = tinju kanan lurus, 2 = tinju kiri lurus. */
+const CH = (k: 0 | 1 | 2): PoseSpec => ({ twist: k === 1 ? 8 : k === 2 ? -8 : 0, lean: 10, y: -.07, hd: 4, hdT: 0, lL: [22, 40, 6], lR: [-18, 36, 6],
+  aR: k === 1 ? [92, -2, 2] : [72, -14, 96], aL: k === 2 ? [92, -2, 2] : [72, -14, 96] });
 const SBK = P({ lean: 78, hd: -42, hdT: -60, aL: [64, 8, 138], aR: [56, 8, 140], lL: [6, 26, 0], lR: [-138, 0, 0], y: -.04 });
 const ATK: Record<string, [number, Pose][]> = {
   jab: atk({ aR: [18, 20, 128], twist: -34, lean: 4 }, { aR: [90, 4, 4], twist: 16, lean: 15, y: -.03, hd: 6, lL: [32, 30, 5], lR: [-30, 16, 6] }),
@@ -184,6 +187,12 @@ const ATK: Record<string, [number, Pose][]> = {
   // gigitan: menerkam dengan kedua tangan terentang lalu kepala menyambar
   bite: atk({ lean: 10, y: -.12, aL: [60, 30, 90], aR: [60, 30, 90], lL: [60, 90, 6], lR: [10, 80, 6], twist: 0 },
     { lean: 46, hd: 26, y: -.04, aL: [95, 20, 40], aR: [95, 20, 40], twist: 0, lL: [56, 46, 5], lR: [-44, 8, 6] }),
+  // ---- Sifu Wing (Wing Chun) ----
+  // pukulan beruntun: kuda-kuda tegak, kepalan vertikal kiri-kanan bergantian lurus di garis tengah
+  chain: [[0, P()], [.8, P(CH(0))], ...[1, 1.12, 1.25, 1.37, 1.5, 1.62, 1.75, 1.87, 2].map((u, i): [number, Pose] => [u, P(CH(i % 2 ? 1 : 2))]), [2.5, P(CH(0))], [3, P()]],
+  // pukulan satu inci: kepalan sudah dekat dada lawan, lalu hentakan pinggul pendek meluruskan lengan
+  inch: atk({ aR: [78, 4, 52], aL: [70, -16, 104], twist: -18, lean: 2, y: -.06, hdT: 0, lL: [30, 40, 6], lR: [-22, 34, 6] },
+    { aR: [90, 0, 0], aL: [64, -20, 110], twist: 14, lean: 16, y: -.09, hd: 6, hdT: 0, lL: [40, 46, 6], lR: [-34, 20, 6] }, .85),
   spin: atk({ lR: [40, 90, 8], aL: [20, 50, 60], aR: [20, 50, 60], twist: -60 }, { lR: [88, 5, 12], lL: [-4, 10, 0], aL: [10, 82, 16], aR: [10, 82, 16], lean: -8, twist: 0 }),
 };
 const POSES = {
@@ -315,7 +324,7 @@ export class CharModel {
     // palet ke-2: kostum utama putih (atau hitam untuk kostum terang), warna asli jadi aksen, rambut digelapkan
     const light = new THREE.Color(def.look.c1).getHSL({ h: 0, s: 0, l: 0 }).l > .45;
     const glb = def.look.style === 'glb' && hasModel(def.id);
-    const lk0 = def.look.style === 'glb' && !glb ? { ...def.look, style: 'swoosh' as const } : def.look; // model gagal dimuat: tampil prosedural
+    const lk0 = def.look.style === 'glb' && !glb ? { ...def.look, style: def.look.base ?? 'swoosh' as const } : def.look; // model gagal dimuat: tampil prosedural
     const lk = alt ? { ...lk0, c1: light ? 0x24262f : 0xe6e7ee, c2: lk0.c1, hair: shade(lk0.hair, .5) } : lk0, b = lk.bulk, E = ELEMS[elem];
     this.scale = lk.h;
     const body = new THREE.Group(); body.scale.setScalar(lk.h); this.group.add(body); body.add(this.tilt); this.tilt.add(this.pelvis);
@@ -467,6 +476,34 @@ export class CharModel {
           add(this.head, new THREE.BoxGeometry(.012, .012, .17), frame, s * .165, hy + .03, .1, false);
         }
         add(this.head, new THREE.BoxGeometry(.05, .012, .012), frame, 0, hy + .03, .195, false);
+        break;
+      }
+      case 'sifu': { // Sifu Wing: jubah changshan sampai betis, kerah tegak, kancing simpul, manset putih, rambut pendek rapi
+        gem.visible = false;
+        const meshes = (o: THREE.Object3D) => o.children.filter((c): c is THREE.Mesh => (c as THREE.Mesh).isMesh && (c as THREE.Mesh).material !== outlineMat);
+        const trim = c2, shoe = T(0x15151a), trousers = T(0x1d1d24);
+        for (const [sh, el] of this.arms) {
+          for (const m of meshes(sh)) m.material = c1; // lengan jubah
+          for (const m of meshes(el)) if (m.geometry.type === 'CapsuleGeometry') m.material = c1; else if (m.geometry.type === 'CylinderGeometry') m.material = trim; // manset putih, tangan tetap kulit
+        }
+        for (const [hip, knee] of this.legs) {
+          for (const m of [...meshes(hip), ...meshes(knee)]) m.material = trousers;
+          for (const m of meshes(knee)) if (m.geometry.type === 'BoxGeometry' || m.position.y < -SH + .2) m.material = shoe; // sepatu kain hitam
+          add(knee, new THREE.BoxGeometry(.135 * b, .022, .27), trim, 0, -SH - .035, .05, false); // sol putih
+        }
+        for (const m of meshes(this.pelvis)) m.material = c1;
+        // kerah tegak dan lima kancing simpul menyilang dari leher ke ketiak kanan
+        add(this.spine, new THREE.CylinderGeometry(.085, .095, .07, 14, 1, true), trim, 0, TORSO + .01, 0, false);
+        [[0, .43], [.04, .38], [.09, .33], [.13, .26], [.15, .18]].forEach(([x, y]) => add(this.spine, new THREE.BoxGeometry(.045, .016, .02), trim, -x * lk.sh, TORSO * y / .5 * .98, .145 * lk.sh - x * .25, false));
+        add(this.spine, new THREE.BoxGeometry(.012, .2, .012), trim, -.06 * lk.sh, TORSO * .62, .142 * lk.sh, false).rotation.z = -.55; // tepi lipatan dada
+        // rok jubah: panel depan, belakang, dan samping sampai betis (ikut berayun)
+        const skirt = (z: number, x: number, w: number, len: number, ry: number) => { const g = new THREE.Group(); g.position.set(x, -.02, z); g.rotation.y = ry; this.pelvis.add(g); add(g, new THREE.BoxGeometry(w * b, len, .03), c1, 0, -len / 2, 0); g.rotation.x = z > 0 ? -.1 : z < 0 ? .14 : 0; swayOf(g, .08, 2.4); return g; };
+        skirt(.12, 0, .3, .66, 0); skirt(-.12, 0, .32, .7, 0);
+        for (const sx of [1, -1]) { const g = skirt(0, sx * .16 * b, .2, .6, Math.PI / 2); g.rotation.z = -sx * .08; }
+        // rambut pendek disisir ke belakang dengan sedikit uban di samping
+        hairCap(hair);
+        add(this.head, sph(.2), hair, 0, hy + .06, -.05, false).scale.set(1.02, .72, .95);
+        for (const sx of [1, -1]) add(this.head, sph(.06), T(0x8d8a90), sx * .165, hy + .03, -.03, false).scale.set(.5, 1.2, 1.3);
         break;
       }
       case 'glb': {

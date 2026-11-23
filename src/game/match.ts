@@ -36,6 +36,10 @@ export class Match {
   freeze = 0; hitstop = 0; slowmo = 0; wind = 0; windT = 0;
   private hazT = 5; private hazDir = 1; private sched: { t: number; fn: () => void }[] = []; private nid = 1;
   private bossT = 0; private lastHurt = [0, 0]; clock = 0;
+  /** Jalan Kota: waktu (clock) motor berikutnya masuk arena; -1 = tidak ada. Dipakai bot untuk bersiap. */
+  motorAt = -1;
+  /** Oktagon: hitSeq terakhir yang sudah memicu Benturan Pagar per petarung (sekali per serangan) */
+  private cageSeq = [-1, -1];
 
   constructor(o: MatchOpts) {
     this.f = [new Fighter(o.p1, 0), new Fighter(o.p2, 1)];
@@ -49,7 +53,7 @@ export class Match {
 
   startRound() {
     this.f[0].reset(-2.6, 1); this.f[1].reset(2.6, -1);
-    this.ents = []; this.sched = []; this.phase = 'intro'; this.pt = 0; this.time = ROUND_TIME; this.hazT = 5; this.wind = 0;
+    this.ents = []; this.sched = []; this.phase = 'intro'; this.pt = 0; this.time = ROUND_TIME; this.hazT = 5; this.wind = 0; this.motorAt = -1; this.cageSeq = [-1, -1];
     this.pillars = this.arena.id === 'gunung' && !this.pure ? [{ x: -4.2, hp: 160 }, { x: 4.2, hp: 160 }] : [];
     this.ev({ t: 'round', n: this.round });
   }
@@ -125,11 +129,25 @@ export class Match {
           else f.x = Math.sign(f.x) * RING;
         }
       } else {
-        const lim = W - .45;
-        if (f.x > lim) { f.x = lim; if (f.vx > 0 && f.state === 'down') f.vx *= -.3; }
-        if (f.x < -lim) { f.x = -lim; if (f.vx < 0 && f.state === 'down') f.vx *= -.3; }
+        const lim = W - .45, cage = this.arena.id === 'oktagon' && !this.pure && this.phase === 'fight';
+        if (Math.abs(f.x) > lim) {
+          const side = Math.sign(f.x); f.x = side * lim;
+          if (cage && f.state === 'down' && !f.landed && f.vx * side >= 4 && this.cageSeq[f.idx] !== f.hitSeq) this.cageSlam(f, side);
+          else if (f.vx * side > 0 && f.state === 'down') f.vx *= -.3;
+        }
       }
     }
+  }
+
+  /** Benturan Pagar (Oktagon): terlempar ke pagar = +25 damage, memantul ke tengah, masih bisa dikejar. */
+  private cageSlam(f: Fighter, side: number) {
+    this.cageSeq[f.idx] = f.hitSeq;
+    const dmg = 25 / f.def.def;
+    f.hp = f.freeHp ? f.def.hp : Math.max(this.training ? 1 : 0, f.hp - dmg); this.lastHurt[f.idx] = this.clock;
+    f.vx = -side * 3.5; f.vy = Math.max(f.vy, 6);
+    this.hitstop = Math.max(this.hitstop, .08);
+    this.ev({ t: 'cageSlam', f, side, dmg, x: side * W, y: f.y + 1 });
+    if (f.hp <= 0) this.ko(f, -side);
   }
 
   private melee(att: Fighter, def: Fighter, dt: number) {
@@ -153,6 +171,7 @@ export class Match {
       if (mv.bounce) { att.vy = mv.bounce; att.y = Math.max(att.y, .05); att.move = null; att.state = 'jump'; att.st = 0; att.airUsed = false; if (att.def.airJump) att.jumps = 1; } // Injak Tikam: memantul ke udara
       if (mv.recoil && !mv.multi && Math.abs(att.x - att.face) < this.edge - .5) att.push = -att.face * mv.recoil; // Tembakan Dekat: terhentak mundur (tidak sampai keluar ring)
       if (mv.sub) this.submission(att, def);
+      if (mv.flurry) this.flurry(att, def);
       if (mv.throw) this.hurl(att, def, mv.throw);
     }
   }
@@ -199,6 +218,15 @@ export class Match {
     // tanda pisau (Raka): serangan berikutnya +15% lalu tanda hilang (pisau yang menandai tidak memakai tandanya sendiri)
     const marked = !!att && def.mark > 0 && !s.fx?.mark;
     if (marked) { dmg *= 1.15; def.mark = 0; this.ev({ t: 'markHit', f: def, x: def.x, y: def.y + 1.1 }); }
+    // Tangkis Lekat (Sifu Wing): tangkisan yang baru ditekan menepis tanpa damage; penyerang jarak dekat terhuyung
+    if (blocking && def.def.parry && def.parryT > 0 && !s.ult) {
+      def.parryT = 0; def.lock = 0; def.push = 0; def.comboN = 0; def.energy = Math.min(100, def.energy + 8);
+      const melee = !!att && s === att.move && att.alive && Math.abs(att.x - def.x) < 3;
+      if (melee) { att!.setHit(.55, -dir * 1.5, 0, false); att!.comboN = 0; }
+      this.hitstop = Math.max(this.hitstop, .12);
+      this.ev({ t: 'parry', f: def, att: melee ? att : null, x: def.x + def.face * .45, y: def.y + 1.25 });
+      return true;
+    }
     if (blocking) {
       const cost = s.ult || s.heavy ? 2 : 1; // Heavy menembus tangkisan: kuras 2 stamina
       def.stamWait = 1;
@@ -225,7 +253,7 @@ export class Match {
     if (att && !s.ult) att.energy = Math.min(100, att.energy + dmg * (kind === 'block' ? .05 : .075));
     def.energy = Math.min(100, def.energy + dmg * .05);
     // penutup kombo (pukulan ke-3, Heavy charged, tendangan kapak): hitstop panjang + slow-mo singkat; selain itu hitstop naik tiap pukulan kombo
-    const mv = att && s === att.move ? att.move : null, fin = !!mv && kind !== 'block' && !!(mv.hold || mv.crush || mv.id === 'air3');
+    const mv = att && s === att.move ? att.move : null, fin = !!mv && kind !== 'block' && !!((mv.hold && !mv.multi) || mv.crush || mv.id === 'air3'); // rentetan pukulan (multi) tidak memakai hitstop penutup tiap pukulannya
     this.hitstop = Math.max(this.hitstop, kind === 'block' ? .03 : s.ult ? .1 : fin ? .13 : (s.strong ? .085 : .045) + Math.min(5, def.comboN - 1) * .006);
     if (fin) this.slowmo = Math.max(this.slowmo, .18);
     if (back && kind !== 'block') this.ev({ t: 'backstab', f: att, x: def.x, y: def.y + 1.2 });
@@ -272,6 +300,26 @@ export class Match {
       o.held = 0; o.comboN = 0; f.cloak = 0; f.x = Math.max(-(W - .45), Math.min(W - .45, o.x - f.face * 1.1));
       this.applyHit(f, o, { dmg: 130, ult: true, unblock: true, launch: true, strong: true, kb: [8, 9], stun: .5 }, f.x);
       this.ev({ t: 'shadowFinish', f, x: o.x, y: o.y + 1.1 });
+    } });
+  }
+
+  /** Seratus Pukulan (Sifu Wing): lawan dikunci 8 pukulan beruntun, lalu Pukulan Satu Inci yang melempar. */
+  private flurry(f: Fighter, o: Fighter) {
+    if (!o.alive) return;
+    o.held = 1.2; o.comboN = 0; f.inv = Math.max(f.inv, 1.5); f.vx = 0;
+    f.ac = Math.max(f.ac, f.mt - f.su + 1.15); // tetap dalam pose memukul sampai penutup
+    const lim = this.ringOut ? RING - .35 : W - .45;
+    for (let i = 0; i < 8; i++) this.sched.push({ t: .1 + i * .11, fn: () => {
+      if (!o.alive || this.phase !== 'fight') return;
+      o.held = Math.max(o.held, .3); f.x = Math.max(-lim, Math.min(lim, o.x - f.face * 1)); f.vx = 0;
+      this.applyHit(f, o, { dmg: 18, ult: true, unblock: true, stun: .5, kb: [.2, 0] }, f.x);
+      this.ev({ t: 'chainPunch', f, x: o.x - f.face * .3, y: o.y + 1.2 + (i % 2 ? .1 : -.1), i });
+    } });
+    this.sched.push({ t: 1.08, fn: () => {
+      if (!o.alive || this.phase !== 'fight') return;
+      o.held = 0; o.comboN = 0;
+      this.applyHit(f, o, { dmg: 130, ult: true, unblock: true, launch: true, strong: true, kb: [14, 7], stun: .5 }, f.x);
+      this.ev({ t: 'inchFinish', f, x: o.x - f.face * .3, y: o.y + 1.2 });
     } });
   }
 
@@ -479,6 +527,12 @@ export class Match {
         this.hazT = 5.2;
         const n = Math.random() < .45 ? 2 : 1;
         for (let i = 0; i < n; i++) this.add({ kind: 'zone', vis: 'strike', x: cl(i ? rnd(-7, 7) : pick() + rnd(-1.2, 1.2)), w: 1.5, h: 8, dmg: 60, kb: [2, 0], stun: .3, fx: { shock: .45 }, delay: 1.15, elem: 'petir' });
+        break;
+      }
+      case 'kota': { // Motor Ngebut: klakson + lampu merah 1,5 dtk lebih dulu, lalu motor melintas rendah (lompati atau tangkis)
+        const d = this.hazDir = -this.hazDir; this.hazT = 10;
+        this.ev({ t: 'warn', kind: 'motor', dir: d }); this.motorAt = this.clock + 1.5;
+        this.sched.push({ t: 1.5, fn: () => this.add({ kind: 'proj', vis: 'motor', x: -d * (W + 2), y: .4, vx: d * 13, w: 1.6, h: .8, dmg: 45, kb: [9, 6], launch: true, stun: .4, pierce: true, life: 2.6, dir: d }) });
         break;
       }
       default: this.hazT = 99;

@@ -7,7 +7,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-const URLS: Record<string, string> = { umbra: 'models/umbra.glb', grikk: 'models/grikk.glb', raka: 'models/raka.glb', ulrak: 'models/ulrak.glb' };
+const URLS: Record<string, string> = { umbra: 'models/umbra.glb', grikk: 'models/grikk.glb', raka: 'models/raka.glb', ulrak: 'models/ulrak.glb', pyrra: 'models/pyrra.glb', sylva: 'models/sylva.glb', terrok: 'models/terrok.glb', sifu: 'models/sifu.glb' };
 const cache = new Map<string, GLTF>();
 /** Memuat semua model GLB karakter sekali (dipanggil sebelum potret dibuat). Gagal = karakter tetap tampil prosedural. */
 export async function loadModels() {
@@ -22,22 +22,46 @@ export const hasModel = (id: string) => cache.has(id);
 export interface Driver { pelvis: THREE.Object3D; spine: THREE.Object3D; head: THREE.Object3D; arms: THREE.Object3D[][]; legs: THREE.Object3D[][] }
 
 const OUT_W = .011;
-/** Warna verteks "menyala" (mata, cairan racun) dari scripts/char-asset.mjs (#d8ff3a, linear ±0,69/1,0/0,04). */
-function glowShader(m: THREE.Material) {
+/** Warna verteks "menyala" dari scripts/char-asset.mjs: #d8ff3a (mata, cairan racun; linear ±0,69/1,0/0,04) dan warna bara
+ *  jingga/amber terang (merah linear ≥ 0,97, biru ≤ 0,1; mis. #ff9a1f, #ffc040). */
+/** Pergeseran warna palet pemain 2 di shader (pengali warna tidak bisa mengubah hue):
+ *  'blue' = verteks dominan merah → biru (jubah api biru Pyrra), 'autumn' = verteks dominan hijau → merah-jingga (daun gugur Sylva). */
+type Hue = 'blue' | 'autumn';
+const HUE: Record<Hue, string> = {
+  blue: 'vc = (vc.r > vc.g && vc.r > vc.b) ? vc.bgr : vc;',
+  autumn: 'vc = (vc.g > vc.r && vc.g > vc.b) ? vec3(vc.g * 1.15, vc.g * .42, vc.b * .25) : vc;',
+};
+function glowShader(m: THREE.Material, hue?: Hue) {
   m.onBeforeCompile = s => {
-    s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <color_fragment>', `vec3 vc = vec3(1.);
       #ifdef USE_COLOR
-        totalEmissiveRadiance += vColor.rgb * step(.9, vColor.g) * step(.5, vColor.r) * step(vColor.b, .15) * .9;
+        vc = vColor.rgb; ${hue ? HUE[hue] : ''}
+        diffuseColor.rgb *= vc;
+      #endif`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      #ifdef USE_COLOR
+        totalEmissiveRadiance += vc * step(.9, vColor.g) * step(.5, vColor.r) * step(vColor.b, .15) * .9;
+        totalEmissiveRadiance += vc * step(.97, vColor.r) * step(vColor.b, .1) * .8; // bara: jingga/amber terang (Pyrra, Terrok)
       #endif`);
   };
+  m.customProgramCacheKey = () => 'glbglow' + (hue ?? '');
 }
+/** Palet pemain 2 (pertandingan cermin): pengali warna atau pergeseran hue per material. */
+const ALT: Record<string, Partial<Record<'skin' | 'cloth' | 'metal', number | Hue>>> = {
+  pyrra: { cloth: 'blue' },                      // jubah merah → api biru
+  sylva: { skin: 'autumn', cloth: 'autumn' },    // musim gugur: daun merah-jingga
+  terrok: { skin: 0xa8bcd8, cloth: 0xa8bcd8 },   // batu kebiruan
+};
 /** Material toon bersama untuk satu karakter (dipakai model utama & minion). */
 function toonFor(kind: string, grad: THREE.Texture, alt: boolean, id = '') {
   const cloth = kind.endsWith('-cloth'), metal = kind.endsWith('-metal');
   const m = new THREE.MeshToonMaterial({ color: alt && cloth ? 0xffb38a : 0xffffff, vertexColors: true, gradientMap: grad, side: cloth ? THREE.DoubleSide : THREE.FrontSide });
   if (metal) m.emissive.setHex(0x1a0d2a);
-  if (alt && cloth && id === 'raka') m.color.setRGB(2.6, 2.6, 2.9); // hoodie hitam: palet pemain 2 = hoodie abu terang
-  glowShader(m); m.customProgramCacheKey = () => 'glbglow';
+  if (alt && cloth && (id === 'raka' || id === 'sifu')) m.color.setRGB(2.6, 2.6, 2.9); // hoodie / jubah gelap: palet pemain 2 = abu terang
+  const k = alt ? ALT[id]?.[cloth ? 'cloth' : metal ? 'metal' : 'skin'] : undefined;
+  if (k != null) m.color.setHex(typeof k === 'number' ? k : 0xffffff);
+  glowShader(m, typeof k === 'string' ? k : undefined);
   return m;
 }
 /** Minion pamungkas (Gerombolan Goblin): salinan model berlari dengan klip Run bawaan, tanpa outline. */
@@ -101,6 +125,7 @@ export class GlbRig {
     for (const m of meshes) {
       m.material = toon((m.material as THREE.Material).name || `${id}-cloth`); m.castShadow = true; m.frustumCulled = false;
       if (id === 'umbra' && m.name === 'garment-hood') { m.visible = false; continue; } // diganti tudung terangkat (lihat accessories)
+      if (id === 'sifu' && m.name === 'garment-mask') continue; // masker = wajah bawah Sifu: tanpa outline agar tidak ada garis di pipi
       const geo = smooth(m.geometry); if (m.name === 'garment-hood') geo.userData.hoodOl = true;
       let o: THREE.Mesh;
       if ((m as THREE.SkinnedMesh).isSkinnedMesh) { const sk = m as THREE.SkinnedMesh, so = new THREE.SkinnedMesh(geo, ol); so.bind(sk.skeleton, sk.bindMatrix); o = so; }
@@ -112,6 +137,8 @@ export class GlbRig {
     if (id === 'grikk') this.bottles(bone);
     if (id === 'raka') this.hoodie(bone);
     if (id === 'ulrak') this.quiver(bone);
+    if (id === 'sifu') this.robe(bone, meshes, ol, alt);
+    if (id === 'pyrra') this.flameHair(bone, alt);
     // genggaman: bilah senjata diluruskan searah lengan bawah (model dasar memegangnya tegak di pose T)
     const atts: THREE.Object3D[] = []; this.root.traverse(o => { if (o.name.startsWith('attach-held-')) atts.push(o); });
     for (const a of atts) {
@@ -211,6 +238,99 @@ export class GlbRig {
     this.hood = this.root.getObjectByName('garment-hood') ?? null;
   }
   private hood: THREE.Object3D | null = null;
+  /** Sifu Wing: rok jubah changshan dari pinggang sampai betis, dengan belahan di kedua sisi. Mesh berkulit ke rangka model:
+   *  bagian atas ikut pinggul, makin ke bawah makin ikut paha (kiri/kanan sesuai sisi), jadi kain terangkat saat menendang. */
+  private robe(bone: (n: string) => THREE.Bone, meshes: THREE.Mesh[], ol: THREE.Material, alt: boolean) {
+    const body = meshes.find(m => m.name === 'body') as THREE.SkinnedMesh | undefined;
+    if (!body?.isSkinnedMesh) return;
+    const sk = body.skeleton, bi = (n: string) => sk.bones.indexOf(bone(n)), H = bi('Hips'), LL = bi('LeftUpLeg'), RL = bi('RightUpLeg');
+    if (H < 0 || LL < 0 || RL < 0) return;
+    const N = 32, R = 9, Y0 = .99, Y1 = .27, SLIT = .66, cz = -.02;
+    const toMesh = new THREE.Matrix4().copy(body.matrixWorld).invert().multiply(this.root.matrixWorld);
+    const pos: number[] = [], idx: number[] = [], si: number[] = [], sw: number[] = [];
+    for (let j = 0; j <= R; j++) {
+      const t = j / R, y = Y0 + (Y1 - Y0) * t, rx = .195 + .085 * t ** 1.3, rz = .14 + .06 * t ** 1.3;
+      const legW = .8 * Math.min(1, t / .55) ** 1.5;
+      for (let i = 0; i <= N; i++) {
+        const a = i / N * Math.PI * 2, x = Math.sin(a) * rx, z = cz + Math.cos(a) * rz;
+        const v = new THREE.Vector3(x, y, z).applyMatrix4(toMesh); pos.push(v.x, v.y, v.z);
+        const side = Math.max(-1, Math.min(1, x / rx * 1.8)) * .5 + .5; // 1 = kiri (+x), 0 = kanan
+        si.push(H, LL, RL, 0); sw.push(1 - legW, legW * side, legW * (1 - side), 0);
+      }
+    }
+    for (let j = 0; j < R; j++) for (let i = 0; i < N; i++) {
+      const a = (i + .5) / N * Math.PI * 2, y = Y0 + (Y1 - Y0) * (j + .5) / R;
+      if (y < SLIT && Math.abs(Math.cos(a)) < .2) continue; // belahan samping
+      const p0 = j * (N + 1) + i, p1 = p0 + N + 1; idx.push(p0, p1, p0 + 1, p0 + 1, p1, p1 + 1);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    geo.computeVertexNormals();
+    const gm = (this.toon[0] as THREE.MeshToonMaterial).gradientMap, col = new THREE.Color(0x3e3f4a);
+    if (alt) col.multiplyScalar(2.6);
+    const mat = new THREE.MeshToonMaterial({ color: col, gradientMap: gm, side: THREE.DoubleSide }); this.toon.push(mat);
+    const skirt = new THREE.SkinnedMesh(geo, mat); skirt.castShadow = true; skirt.frustumCulled = false;
+    skirt.bind(sk, body.bindMatrix); body.parent!.add(skirt); skirt.position.copy(body.position); skirt.quaternion.copy(body.quaternion); skirt.scale.copy(body.scale);
+    const o = new THREE.SkinnedMesh(geo, ol); o.bind(sk, body.bindMatrix); o.frustumCulled = false; o.position.copy(body.position); o.quaternion.copy(body.quaternion); o.scale.copy(body.scale);
+    body.parent!.add(o); this.outlines.push(o);
+    const at = (b: THREE.Object3D, x: number, y: number, z: number) => b.worldToLocal(this.root.localToWorld(new THREE.Vector3(x, y, z)));
+    // kancing simpul putih menyilang dari leher ke ketiak kanan, ditempel di permukaan dada (z dicari dari verteks atasan jubah)
+    const top = meshes.find(m => m.name === 'garment-jerkin'), tp = top?.geometry.getAttribute('position');
+    const sp = bone('Spine2'), knot = new THREE.MeshToonMaterial({ color: alt ? 0x3e3f4a : 0xece6d6, gradientMap: gm }); this.toon.push(knot);
+    if (top && tp) {
+      const toRoot = new THREE.Matrix4().copy(this.root.matrixWorld).invert().multiply(top.matrixWorld), q = new THREE.Vector3();
+      for (const y of [1.335, 1.295, 1.255, 1.215]) {
+        const x = -(1.36 - y) * .75; let zMax = -1;
+        for (let i = 0; i < tp.count; i++) { q.fromBufferAttribute(tp, i).applyMatrix4(toRoot); if (Math.abs(q.x - x) < .025 && Math.abs(q.y - y) < .025) zMax = Math.max(zMax, q.z); }
+        if (zMax < 0) continue;
+        const k = new THREE.Mesh(new THREE.CapsuleGeometry(.0055, .026, 3, 6), knot); k.rotation.z = Math.PI / 2;
+        k.position.copy(at(sp, x, y, zMax + .006)); k.scale.setScalar(1 / this.root.scale.x); k.frustumCulled = false; sp.add(k);
+      }
+    }
+    // kepala: model dasar hanya punya pelat wajah (sisanya tertutup tudung). Tempurung kepala, telinga, leher belakang, dan rambut
+    // pendek disisir ke belakang dibuat di sini, dalam koordinat model (grup yang sumbunya disamakan dengan akar model).
+    const modelFrame = (b: THREE.Object3D) => { const g = new THREE.Group(); new THREE.Matrix4().copy(b.matrixWorld).invert().multiply(this.root.matrixWorld).decompose(g.position, g.quaternion, g.scale); b.add(g); return g; };
+    const skinM = new THREE.MeshToonMaterial({ color: 0xe3b994, gradientMap: gm }), hairM = new THREE.MeshToonMaterial({ color: 0x17151b, gradientMap: gm });
+    this.toon.push(skinM, hairM);
+    const part = (par: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, p: number[], s: number[], r: number[] = [0, 0, 0], line = true) => {
+      const m = new THREE.Mesh(geo, mat); m.position.fromArray(p); m.scale.fromArray(s); m.rotation.fromArray(r as [number, number, number]); m.castShadow = true; m.frustumCulled = false; par.add(m);
+      if (line) { const o = new THREE.Mesh(geo, outlineBasic); o.scale.setScalar(1.07); m.add(o); this.outlines.push(o); }
+      return m;
+    };
+    const hf = modelFrame(bone('Head')), C = [0, 1.54, .015];
+    part(hf, new THREE.SphereGeometry(1, 20, 14), skinM, C, [.084, .108, .086], [0, 0, 0], false); // tempurung (di belakang pelat wajah)
+    for (const s of [1, -1]) part(hf, new THREE.SphereGeometry(1, 10, 8), skinM, [s * .083, 1.535, .02], [.014, .028, .02], [0, 0, s * .15]); // telinga
+    // rambut: tudung setengah bola yang dimiringkan ke belakang → garis rambut di dahi (y ±1,6), tengkuk rendah di belakang
+    const cap = new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI * .55);
+    part(hf, cap, hairM, [0, 1.542, .012], [.094, .122, .102], [-.62, 0, 0]);
+    part(hf, new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI * .5), hairM, [0, 1.6, .005], [.09, .06, .098], [-.25, 0, 0], false); // volume atas disisir ke belakang
+    // leher belakang (model dasar hanya punya bagian depan leher dari masker)
+    const nf = modelFrame(bone('Neck'));
+    part(nf, new THREE.CylinderGeometry(.046, .05, .12, 12), skinM, [0, 1.43, .0], [1, 1, 1], [0, 0, 0], false);
+    // alis tebal (wajah dewasa yang tegas)
+    const head = bone('Head'), brow = new THREE.MeshToonMaterial({ color: 0x17151b, gradientMap: gm }); this.toon.push(brow);
+    for (const s of [1, -1]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(.046, .012, .012), brow); b.position.copy(at(head, s * .036, 1.581, .117)); b.rotation.z = s * -.1; b.scale.setScalar(1 / this.root.scale.x); b.frustumCulled = false; head.add(b);
+    }
+  }
+  /** Pyrra: tudung kultus dilepas, diganti rambut api (kerucut jingga-kuning menyala; biru untuk pemain 2) yang berkobar di kepala. */
+  private flameHair(bone: (n: string) => THREE.Bone, alt: boolean) {
+    const at = (b: THREE.Object3D, x: number, y: number, z: number) => b.worldToLocal(this.root.localToWorld(new THREE.Vector3(x, y, z)));
+    const head = bone('Head'), g = new THREE.Group(); g.position.copy(at(head, 0, 1.8, .02)); g.scale.setScalar(1 / this.root.scale.x); head.add(g);
+    const cols = alt ? [0x1f6aff, 0x3aa0ff, 0xa8e4ff] : [0xff5a1f, 0xff8a1f, 0xffd23a]; // pemain 2: api biru
+    const tufts: [number, number, number, number, number, number][] = [ // x, z, tinggi, jari-jari, miring depan-belakang, miring samping
+      [0, -.02, .3, .085, -.5, 0], [-.06, .03, .22, .06, -.25, .35], [.06, .03, .22, .06, -.25, -.35], [0, .07, .16, .055, .15, 0], [-.05, -.08, .24, .06, -.85, .3], [.05, -.08, .24, .06, -.85, -.3]];
+    tufts.forEach(([x, z, h, r, rx, rz], i) => {
+      const p = new THREE.Group(); p.position.set(x, 0, z); p.rotation.set(rx, 0, rz); g.add(p);
+      for (let j = 0; j < 2; j++) {
+        const c = new THREE.Mesh(new THREE.ConeGeometry(r * (1 - j * .45), h * (1 - j * .3), 7), new THREE.MeshBasicMaterial({ color: cols[Math.min(2, i % 2 + j)] }));
+        c.position.y = h * (1 - j * .3) / 2 - .01; c.frustumCulled = false; p.add(c);
+        if (!j) { const o = new THREE.Mesh(c.geometry, outlineBasic); o.scale.setScalar(1.12); c.add(o); this.outlines.push(o); }
+      }
+      this.sway.push({ o: p, a: .12, s: 9 + i * 1.7, base: p.rotation.clone() });
+    });
+  }
   /** Ulrak: tempat anak panah kulit di punggung (miring, di luar jubah bulu) berisi 5 anak panah berbulu mint, sedikit berayun. */
   private quiver(bone: (n: string) => THREE.Bone) {
     const at = (b: THREE.Object3D, x: number, y: number, z: number) => b.worldToLocal(this.root.localToWorld(new THREE.Vector3(x, y, z)));

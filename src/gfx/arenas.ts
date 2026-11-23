@@ -1,4 +1,4 @@
-// Tujuh arena prosedural. Bidang tarung: z = 0, x ∈ [-9, 9], lantai di y = 0.
+// Sembilan arena prosedural. Bidang tarung: z = 0, x ∈ [-9, 9], lantai di y = 0.
 import * as THREE from 'three';
 import type { FX } from './fx';
 
@@ -6,6 +6,10 @@ export interface ArenaView {
   group: THREE.Group; sky: [number, number, number]; fog: [number, number, number];
   hemi: [number, number, number]; sun: [number, number]; update(t: number, dt: number, fx: FX): void;
   pillars?: THREE.Object3D[]; flashLight?: number;
+  /** Jalan Kota: lampu lalu lintas merah + sorot lampu depan motor dari sisi `dir` (-1 = dari kanan, 1 = dari kiri) */
+  signal?(dir: number): void;
+  /** Oktagon: pagar sisi `side` bergoyang karena Benturan Pagar */
+  cage?(side: number): void;
 }
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 // acak berbenih agar arena selalu sama
@@ -140,6 +144,158 @@ export function buildArena(id: string): ArenaView {
         for (let i = 0; i < 5; i++) fx.one(rnd(-13, 13), rnd(6, 9), rnd(-6, 3), -1.5, -17, 0, .5, .05, 0x9fb0ff, 0, false, 0);
         v.flashLight = Math.max(0, (v.flashLight || 0) - dt * 4);
         if (t > next) { next = t + rnd(2.5, 6); v.flashLight = 1; fx.bolt(rnd(-30, 30), 30, rnd(2, 8), -40, 0x9f8fff, .3, .35); }
+      });
+      break;
+    }
+    case 'kota': {
+      v.sky = [0x1b1440, 0x5a2f74, 0xff8c5a]; v.fog = [0x3e2a58, 24, 95]; v.hemi = [0xffd8c0, 0x2a2440, 1.2]; v.sun = [0xffc8a0, 1.45];
+      floor(L(0x3a3a44), 26, 9, -.4); box(26.4, .4, 9.4, L(0x24242c), 0, -1.1, -.4);
+      const W1 = L(0xeeeeee), Y1 = L(0xf2c230);
+      for (let x = -12; x <= 12; x += 2.4) box(1.3, .02, .14, W1, x, .006, -1.9); // marka putus-putus
+      box(26, .02, .12, Y1, 0, .006, 2.7); box(26, .02, .12, Y1, 0, .006, -3.95);
+      for (let i = 0; i < 7; i++) box(2.6, .021, .38, W1, -6.2, .007, 2.2 - i * .85); // zebra cross
+      for (let i = 0; i < 12; i++) { const c = box(r(.5, 1.8), .015, .05, L(0x2a2a32), r(-11, 11), .009, r(-3.6, 2.2)); c.rotation.y = r(0, 3); } // retakan aspal
+      cyl(.42, .42, .03, L(0x55555e), 4.4, .012, -2.9, 14); // tutup selokan
+      box(26, .26, .3, L(0xb0aca0), 0, .13, -4.25); box(26, .22, 2.8, L(0x8e8a84), 0, .11, -5.8); // trotoar
+      for (let x = -12.5; x <= 12.5; x += 1) box(.03, .01, 2.8, L(0x75716c), x, .225, -5.8);
+      // deretan ruko
+      const neon: { m: THREE.MeshBasicMaterial; c: number; ph: number; sp: number }[] = [];
+      const fac = [0xd8c8a8, 0x9fb7c4, 0xd4a48c, 0xb4c49a, 0xc9a6c0, 0xd9cfa0], awn = [0xd84a3a, 0x2f8f7a, 0xe8a830, 0x3a6ad8, 0xc0407a, 0x4aa04a];
+      const neonC = [0xff3fa4, 0x3ff2ff, 0xffe23a, 0x8a5bff];
+      for (let i = 0; i < 6; i++) {
+        const x = -11 + i * 4.4, z = -7.4;
+        box(4.3, 7.2, .5, L(fac[i]), x, 3.6, z); box(4.4, .3, .7, L(0x5a5560), x, 7.3, z + .1);
+        box(3.2, 2.4, .1, B(i % 2 ? 0xffd890 : 0xffc070), x, 1.3, z + .26); // etalase menyala
+        box(3.2, .9, .12, L(0x6d6a72), x, 2.15, z + .3); // rolling door setengah turun
+        const a = box(4, .1, 1.2, L(awn[i]), x, 2.85, z + .8); a.rotation.x = .28;
+        box(3.4, .6, .14, L(0x2a2630), x, 3.45, z + .3);
+        for (const wx of [-1, 1]) { const lit = R() < .65; box(1.1, 1.3, .08, lit ? B(0xffe6a8) : L(0x2a2a3a), x + wx * 1.05, 5.1, z + .27); box(1.25, .12, .2, L(0x5a5560), x + wx * 1.05, 4.4, z + .3); }
+        if (i % 3 !== 2) { const nm = new THREE.MeshBasicMaterial({ color: neonC[i % 4] }); add(new THREE.BoxGeometry(2.6, .34, .06), nm, x, 3.45, z + .4); neon.push({ m: nm, c: neonC[i % 4], ph: r(0, 6), sp: r(.6, 1.6) }); }
+      }
+      // papan reklame
+      box(.2, 3.4, .2, L(0x3a3a44), -3.2, 9, -7.6); box(.2, 3.4, .2, L(0x3a3a44), 3.2, 9, -7.6);
+      const bb = new THREE.MeshBasicMaterial({ color: 0xff6a3a }); add(new THREE.BoxGeometry(7.4, 2.4, .2), bb, 0, 10.4, -7.7);
+      box(6.6, .5, .22, B(0xfff2d8), 0, 10.8, -7.6); box(4.2, .35, .22, B(0x2a1a40), -.8, 10, -7.6);
+      neon.push({ m: bb, c: -1, ph: 0, sp: 0 }); // papan reklame: warna berganti pelan
+      // lampu jalan
+      const glow = B(0xffd9a0, .1, true);
+      for (const x of [-8.2, 0, 8.2]) {
+        cyl(.08, .11, 6, L(0x4a4a56), x, 3, -4.6, 8); box(1.3, .08, .08, L(0x4a4a56), x + .6, 6, -4.6); box(.5, .14, .3, L(0x4a4a56), x + 1.15, 5.93, -4.6);
+        box(.42, .03, .24, B(0xffe8b8), x + 1.15, 5.85, -4.6); cone(1.7, 5.8, glow, x + 1.15, 2.95, -4.3, 12);
+      }
+      // lampu lalu lintas: [merah, kuning, hijau] per sisi
+      const TLC = [0xff3030, 0xffc020, 0x30ff70];
+      const tl = [-1, 1].map(s => {
+        const x = s * 10.6; cyl(.09, .1, 4.2, L(0x3a3a44), x, 2.1, -4.5, 8); box(.42, 1.2, .36, L(0x1e1e26), x, 4.6, -4.5);
+        return TLC.map((c, k) => { const m = new THREE.MeshBasicMaterial({ color: c }); add(new THREE.SphereGeometry(.13, 10, 8), m, x, 5 - k * .38, -4.3); return m; });
+      });
+      // hidran, tong sampah, gerobak
+      cyl(.14, .16, .55, L(0xd83a2a), -4.6, .5, -4.75, 8); sph(.15, L(0xd83a2a), -4.6, .8, -4.75);
+      cyl(.28, .24, .8, L(0x2f6f5a), 5.6, .62, -4.9, 10);
+      box(1.6, .9, .8, L(0x8a5a34), 10.2, 1.05, -5.9); box(1.8, .08, 1, L(0xe8e0d0), 10.2, 2.3, -5.9); cyl(.04, .04, .8, L(0x6a4a2a), 9.5, 1.9, -5.6, 5); cyl(.04, .04, .8, L(0x6a4a2a), 10.9, 1.9, -5.6, 5);
+      cyl(.32, .32, .08, L(0x2a2a2a), 9.7, .32, -5.45, 12).rotation.x = Math.PI / 2;
+      // gedung tinggi berjendela (satu tekstur kanvas)
+      const cv = document.createElement('canvas'); cv.width = 64; cv.height = 128; const cx = cv.getContext('2d')!;
+      cx.fillStyle = '#1c1830'; cx.fillRect(0, 0, 64, 128);
+      for (let y = 4; y < 128; y += 8) for (let x = 4; x < 64; x += 8) { const k = R(); cx.fillStyle = k < .38 ? '#ffd890' : k < .48 ? '#9fd8ff' : '#2a2540'; cx.fillRect(x, y, 4, 5); }
+      const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter;
+      for (let i = 0; i < 11; i++) {
+        const w = r(5, 9), h = r(14, 34), x = -46 + i * 9 + r(-2, 2), z = r(-42, -28), t = tex.clone(); t.needsUpdate = true; t.repeat.set(w / 8, h / 16);
+        add(new THREE.BoxGeometry(w, h, r(4, 7)), new THREE.MeshBasicMaterial({ map: t, color: 0xb8a8d0 }), x, h / 2 - 2, z);
+        if (i % 3 === 1) { cyl(.06, .06, 4, L(0x2a2540), x, h + 0, z, 4); sph(.25, B(0xff3030), x, h + 2, z); }
+      }
+      // jalan layang dengan lampu mobil
+      box(90, .7, 2.6, L(0x4a4458), 0, 6.2, -18); box(90, .5, .2, L(0x6a6478), 0, 6.8, -16.8);
+      for (let x = -40; x <= 40; x += 10) box(1, 6, 1, L(0x3e3a4c), x, 3, -18);
+      const cars: { o: THREE.Object3D; v: number }[] = [];
+      for (let i = 0; i < 10; i++) {
+        const dir = i % 2 ? 1 : -1, c = new THREE.Group(); c.position.set(r(-45, 45), 6.75, -18 + dir * .55); g.add(c);
+        box(1.6, .4, .7, L([0xe8e8f0, 0x3a6ad8, 0xd83a2a, 0x2a2a32][i % 4]), 0, 0, 0, c);
+        box(.08, .14, .55, B(0xfff6d8), dir * .82, 0, 0, c); box(.08, .14, .55, B(0xff3030), -dir * .82, 0, 0, c);
+        cars.push({ o: c, v: dir * r(5, 9) });
+      }
+      add(new THREE.CircleGeometry(3, 32), B(0xfff0d8), -22, 24, -90);
+      // sorot lampu depan motor (muncul saat peringatan) + lampu lalu lintas
+      const head = add(new THREE.CircleGeometry(1.4, 24), B(0xfff2c8, 0, true), 0, .6, .2); let sig = 0, sigDir = 1;
+      v.signal = d => { sig = 2.2; sigDir = d; };
+      upd.push((t, dt, fx) => {
+        for (const n of neon) { // neon berkedip sesekali
+          if (n.c < 0) { n.m.color.setHSL((t * .05) % 1, .85, .58); continue; }
+          n.m.color.setHex(n.c); if (Math.sin(t * n.sp * 6 + n.ph) < -.9 && Math.random() < .7) n.m.color.multiplyScalar(.25);
+        }
+        for (const c of cars) { c.o.position.x += c.v * dt; if (c.o.position.x > 46) c.o.position.x = -46; if (c.o.position.x < -46) c.o.position.x = 46; }
+        sig = Math.max(0, sig - dt);
+        const ph = sig > 1.6 ? 1 : sig > 0 ? 0 : 2; // 1 = kuning, 0 = merah, 2 = hijau
+        tl.forEach(ls => ls.forEach((m, k) => m.color.setHex(TLC[k]).multiplyScalar(k === ph ? 1 : .12)));
+        const hm = head.material as THREE.MeshBasicMaterial;
+        if (sig > .6) { head.position.x = -sigDir * 9.3; hm.opacity = Math.min(.85, (2.2 - sig) * .9) * (.75 + Math.sin(t * 30) * .25); head.scale.setScalar(.7 + (2.2 - sig) * .5); } else hm.opacity = Math.max(0, hm.opacity - dt * 3);
+        if (Math.random() < .3) fx.one(4.4 + rnd(-.3, .3), .05, -2.9, rnd(-.2, .2), rnd(.6, 1.2), 0, 1.4, .2, 0xc8c0d8, 0, true, 0); // uap selokan
+        if (Math.random() < .04) fx.one(rnd(-11, 11), rnd(2, 4), rnd(-4, -2), rnd(-1.5, 1.5), rnd(-.4, .2), 0, 3, .09, 0xefe8d8, 0, true, 0);
+      });
+      break;
+    }
+    case 'oktagon': {
+      v.sky = [0x040408, 0x0b0b14, 0x161622]; v.fog = [0x0c0c16, 26, 80]; v.hemi = [0xffffff, 0x1a1a26, 1.15]; v.sun = [0xffffff, 1.9];
+      const A = 9.2, RAD = A / Math.cos(Math.PI / 8), oct = (rad: number, y: number, m: THREE.Material) => { const o = add(new THREE.CircleGeometry(rad, 8, Math.PI / 8), m, 0, y, 0); o.rotation.x = -Math.PI / 2; return o; };
+      // kanvas lantai: logo Elemental Clash di tengah, tulisan di dua sisi
+      const fc = document.createElement('canvas'); fc.width = fc.height = 512; const c = fc.getContext('2d')!;
+      c.fillStyle = '#e9e6e0'; c.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(120,110,100,${R() * .05})`; c.fillRect(R() * 512, R() * 512, 3, 3); }
+      c.strokeStyle = '#b8343a'; c.lineWidth = 6; c.beginPath(); c.arc(256, 256, 120, 0, 7); c.stroke();
+      c.fillStyle = '#1b1b24'; c.beginPath(); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.PI / 8; c.lineTo(256 + Math.cos(a) * 78, 256 + Math.sin(a) * 78); } c.fill();
+      c.fillStyle = '#e0b955'; c.font = 'bold 62px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('EC', 256, 260);
+      c.fillStyle = '#2a2a36'; c.font = 'bold 30px sans-serif'; c.fillText('ELEMENTAL CLASH', 256, 70); c.save(); c.translate(256, 442); c.rotate(Math.PI); c.fillText('ELEMENTAL CLASH', 0, 0); c.restore();
+      const ft = new THREE.CanvasTexture(fc); ft.colorSpace = THREE.SRGBColorSpace; ft.anisotropy = 4;
+      add(new THREE.CylinderGeometry(RAD + 1.6, RAD + 1.8, 1, 8, 1, false, Math.PI / 8), L(0x15151c), 0, -.5, 0); // apron
+      oct(RAD, .002, new THREE.MeshLambertMaterial({ map: ft })).receiveShadow = true;
+      add(new THREE.CylinderGeometry(60, 60, .2, 24), L(0x0a0a10), 0, -1.1, 0);
+      // pagar: jaring kawat transparan, tiang & rel berbantal; panel depan tidak digambar (potongan ala siaran TV)
+      const nc = document.createElement('canvas'); nc.width = nc.height = 64; const n = nc.getContext('2d')!;
+      n.strokeStyle = 'rgba(30,30,36,.9)'; n.lineWidth = 3; n.beginPath(); n.moveTo(0, 32); n.lineTo(32, 0); n.lineTo(64, 32); n.lineTo(32, 64); n.closePath(); n.stroke();
+      const nt = new THREE.CanvasTexture(nc); nt.wrapS = nt.wrapT = THREE.RepeatWrapping;
+      const pad = L(0x111116), black = L(0x1c1c24), H = 2.4, panels = new Map<number, THREE.Group>();
+      for (let i = 0; i < 8; i++) {
+        const a0 = i / 8 * Math.PI * 2 - Math.PI / 8, a1 = a0 + Math.PI / 4, x0 = Math.cos(a0) * RAD, z0 = -Math.sin(a0) * RAD, x1 = Math.cos(a1) * RAD, z1 = -Math.sin(a1) * RAD;
+        cyl(.13, .13, H + .2, pad, x0, (H + .2) / 2, z0, 10); sph(.15, pad, x0, H + .2, z0);
+        const mz = (z0 + z1) / 2; if (mz > 1) continue; // panel depan & diagonal depan
+        const len = Math.hypot(x1 - x0, z1 - z0), p = new THREE.Group(); p.position.set((x0 + x1) / 2, 0, mz); p.rotation.y = Math.atan2(-(z1 - z0), x1 - x0); g.add(p);
+        const t = nt.clone(); t.needsUpdate = true; t.repeat.set(len * 3, H * 3);
+        add(new THREE.PlaneGeometry(len, H - .25), new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: .3, side: THREE.DoubleSide, depthWrite: false }), 0, (H - .25) / 2 + .12, 0, p);
+        box(len, .22, .2, black, 0, H, 0, p); box(len, .24, .14, L(0xb8343a), 0, .12, 0, p);
+        const side = Math.abs(mz) < 1 ? Math.sign((x0 + x1) / 2) : 0; if (side) panels.set(side, p);
+      }
+      // rangka lampu, lampu sorot, layar besar
+      const rig = new THREE.Group(); rig.position.y = 11; g.add(rig);
+      add(new THREE.TorusGeometry(7.5, .18, 6, 8), black, 0, 0, 0, rig).rotation.x = Math.PI / 2;
+      const beam = B(0xf4f6ff, .07, true);
+      for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, x = Math.cos(a) * 7.5, z = Math.sin(a) * 7.5; box(.5, .35, .5, black, x, -.3, z, rig); box(.36, .05, .36, B(0xffffff), x, -.5, z, rig); if (z < 2) { const cn = cone(3.2, 10.5, beam, x * .55, -5.6, z * .55, 14, rig); cn.rotation.set(-z * .03, 0, x * .03); } }
+      const scr: THREE.MeshBasicMaterial[] = [];
+      for (let i = 0; i < 4; i++) { const sg = new THREE.Group(); sg.rotation.y = i * Math.PI / 2; sg.position.y = 2.2; rig.add(sg); box(4.4, 2.5, .3, black, 0, 0, 2.3, sg); const m = new THREE.MeshBasicMaterial({ color: 0x3a6ad8 }); add(new THREE.PlaneGeometry(4, 2.2), m, 0, 0, 2.46, sg); scr.push(m); }
+      cyl(.05, .05, 8, black, 0, 17, 0, 4);
+      // tribun bertingkat + penonton (satu InstancedMesh)
+      const ppl: { x: number; y: number; z: number; ph: number; sp: number }[] = [];
+      for (let row = 0; row < 7; row++) {
+        const rr = RAD + 4 + row * 1.25, y = .3 + row * .75;
+        add(new THREE.CylinderGeometry(rr + .6, rr + .6, .75, 8, 1, true, Math.PI / 8), new THREE.MeshLambertMaterial({ color: row % 2 ? 0x1a1a24 : 0x22222e, side: THREE.BackSide }), 0, y - .35, 0);
+        const cnt = Math.round(rr * 4.2);
+        for (let k = 0; k < cnt; k++) { const a = k / cnt * Math.PI * 2, x = Math.cos(a) * (rr + .2), z = Math.sin(a) * (rr + .2); if (z > -1 && Math.abs(x) < RAD + 6) continue; ppl.push({ x, y: y + .35, z, ph: R() * 6, sp: .8 + R() * 1.6 }); }
+      }
+      const crowd = new THREE.InstancedMesh(new THREE.BoxGeometry(.42, .6, .3), new THREE.MeshLambertMaterial(), ppl.length); g.add(crowd);
+      const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(.14, 8, 6), new THREE.MeshLambertMaterial(), ppl.length); g.add(heads);
+      const skins = [0xc68a5e, 0xe8b890, 0x8a5a3a, 0xf0c8a0, 0x6a4028];
+      const shirt = [0xb8343a, 0xe8e8ec, 0x2a2a34, 0x3a6ad8, 0xe0b955, 0x4a4a58, 0x8a2a2a], col = new THREE.Color(), mtx = new THREE.Matrix4();
+      ppl.forEach((p, i) => { crowd.setColorAt(i, col.setHex(shirt[Math.floor(R() * shirt.length)]).multiplyScalar(.5)); heads.setColorAt(i, col.setHex(skins[Math.floor(R() * skins.length)]).multiplyScalar(.6)); });
+      const flashes = Array.from({ length: 6 }, () => { const f = add(new THREE.CircleGeometry(.22, 10), B(0xffffff, 0, true), 0, -9, 0); return f; });
+      let hype = 0; const shake = new Map<number, number>();
+      v.cage = side => { shake.set(side, .5); hype = 1.6; };
+      upd.push((t, dt) => {
+        hype = Math.max(0, hype - dt);
+        const amp = .05 + hype * .12;
+        for (let i = 0; i < ppl.length; i++) { const p = ppl[i], y = p.y - .05 + Math.max(0, Math.sin(t * p.sp * (3 + hype * 3) + p.ph)) * amp; crowd.setMatrixAt(i, mtx.makeTranslation(p.x, y, p.z)); heads.setMatrixAt(i, mtx.makeTranslation(p.x, y + .44, p.z)); }
+        crowd.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = true;
+        for (const f of flashes) { const m = f.material as THREE.MeshBasicMaterial; m.opacity = Math.max(0, m.opacity - dt * 9); if (Math.random() < .012 + hype * .05) { const p = ppl[Math.floor(Math.random() * ppl.length)]; f.position.set(p.x, p.y + .3, p.z + .25); f.lookAt(0, 4, 14); m.opacity = 1; } }
+        scr.forEach((m, i) => m.color.setHSL(.62 + Math.sin(t * .4 + i) * .04, .7, .3 + Math.sin(t * 2 + i) * .04 + hype * .1));
+        for (const [s2, k] of shake) { const p = panels.get(s2); if (p) p.position.x = s2 * (A + Math.sin(k * 60) * k * .25); shake.set(s2, Math.max(0, k - dt)); }
       });
       break;
     }

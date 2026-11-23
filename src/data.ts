@@ -58,11 +58,15 @@ export interface Move {
   slide?: boolean; bounce?: number; halfBlock?: boolean;
   /** recoil = penyerang terhentak mundur (m/dtk) bila kena atau ditangkis (Tembakan Dekat Ulrak) */
   recoil?: number;
+  /** unblock = tidak bisa ditangkis; flurry = pamungkas Seratus Pukulan (lihat Match.flurry) bila terjangannya kena */
+  unblock?: boolean; flurry?: boolean;
 }
 export interface Look {
   h: number; bulk: number; sh: number; skin: number; c1: number; c2: number; hair: number;
   /** glb = model dari file GLB (lihat gfx/glbrig.ts), bukan bentuk prosedural */
-  style: 'flow' | 'flame' | 'rock' | 'swoosh' | 'bolt' | 'leaf' | 'crown' | 'afro' | 'glb';
+  style: 'flow' | 'flame' | 'rock' | 'swoosh' | 'bolt' | 'leaf' | 'crown' | 'afro' | 'sifu' | 'glb';
+  /** bentuk prosedural cadangan bila model GLB gagal dimuat (bawaan 'swoosh') */
+  base?: Exclude<Look['style'], 'glb'>;
 }
 export interface CharDef {
   id: string; name: string; elem: Elem; role: L; style: L;
@@ -83,6 +87,8 @@ export interface CharDef {
   airJump?: number;
   /** Naluri Pemburu (Ulrak): anak panahnya +25% damage bila kena dari jarak ≥ 5 m; bot menjaga jarak */
   archer?: boolean;
+  /** Tangkis Lekat (Sifu Wing): tangkis yang ditekan tepat sebelum kena = tepisan tanpa damage, penyerang terhuyung */
+  parry?: boolean;
 }
 
 /** Serangan dasar + kombo 3 gerakan (L = Light, H = Heavy):
@@ -257,6 +263,28 @@ function ulrakMoves(): Record<string, Move> {
   return mv;
 }
 
+/** Sifu Wing (Bela Diri): guru Wing Chun. Pukulan lurus beruntun, tendangan rendah, Pukulan Satu Inci, Tangkis Lekat. */
+function sifuMoves(): Record<string, Move> {
+  const mv = basic(1.2, 1, { name: ['Tendangan Wing Chun', 'Wing Chun Kicks'] }, {}, {
+    a1: { name: ['Pukulan Lurus', 'Straight Punch'], anim: 'jab', su: .08, dmg: 34 },
+    a2: { name: ['Tepis & Pukul', 'Slap & Strike'], anim: 'cross', su: .09, dmg: 40 },
+    a3: { name: ['Pukulan Beruntun', 'Chain Punches'], desc: ['Penutup L-L-L: rentetan ±6 pukulan lurus bergantian ke tengah badan. Tahan Light: rentetan lebih panjang.', 'L-L-L finisher: a burst of ~6 alternating straight punches to the centerline. Hold Light: a longer burst.'],
+      anim: 'chain', su: .1, ac: .36, re: .3, dmg: 15, multi: .065, box: [.1, 1.4, .8, 1.7], kb: [1.2, 0], stun: .45, launch: false, strong: false, lunge: 2.2 },
+    a3h: { name: ['Sikut Naik', 'Rising Elbow'], anim: 'elbow' },
+    hv: { name: ['Tendangan Rendah', 'Low Kick'], anim: 'teep', box: [.1, 1.6, .1, 1.0] },
+    hv2: { name: ['Tendangan Samping', 'Side Kick'], anim: 'kick', kb: [3, 0], launch: false },
+    hv3: { name: ['Dorongan Telapak Ganda', 'Double Palm Strike'], desc: ['Penutup H-H-H: dorongan dua telapak ke dada yang melempar lawan.', 'H-H-H finisher: a two-palm strike to the chest that sends the foe flying.'], anim: 'palms', kb: [12, 6] },
+    hl: { name: ['Terjang Lurus', 'Straight Rush'] },
+  });
+  // tahan Light di penutup L-L-L: rentetan lebih panjang (bukan versi dari pukulan tunggal seperti karakter lain)
+  mv.a3C = { ...mv.a3C, name: ['Pukulan Beruntun Panjang', 'Long Chain Punches'], ac: .75, multi: .065, dmg: 13, kb: [1.2, 0], stun: .5, lunge: 1.6 };
+  mv.s1 = { id: 's1', name: ['Pukulan Satu Inci', 'One-Inch Punch'], desc: ['Pukulan dari jarak sangat dekat (±1 m) yang melempar lawan sangat jauh dan menjebol tangkisan.', 'A punch from very close range (~1 m) that sends the foe flying far and breaks guard.'],
+    anim: 'inch', su: .2, ac: .08, re: .4, dmg: 92, box: [.1, 1.15, .7, 1.7], kb: [17, 5], stun: .5, launch: true, strong: true, crush: true, vis: 'inch', cd: 5, ai: [0, 1.2] };
+  mv.ult = { id: 'ult', name: ['Seratus Pukulan', 'Hundred Fists'], desc: ['Menerjang; bila kena, lawan dikunci 8 pukulan beruntun lalu ditutup Pukulan Satu Inci yang melempar. Tidak bisa ditangkis; luput bila terjangan dihindari.', "Rushes in; on hit, locks the foe with 8 chain punches, then finishes with a launching One-Inch Punch. Can't be blocked; misses if the rush is avoided."],
+    anim: 'chain', su: .25, ac: .35, re: .4, dmg: 30, box: [.1, 1.5, .3, 1.8], kb: [.5, 0], stun: .5, lunge: 10, unblock: true, flurry: true, ult: true, inv: true, ai: [0, 3.5] };
+  return mv;
+}
+
 export const CHARS: CharDef[] = [
   {
     id: 'aqualis', name: 'Aqualis', elem: 'air', price: 0,
@@ -277,10 +305,10 @@ export const CHARS: CharDef[] = [
     },
   },
   {
-    id: 'pyrra', name: 'Pyrra', elem: 'api', price: 0,
+    id: 'pyrra', name: 'Pyrra', elem: 'api', price: 0, winClip: 'Dance',
     role: ['Penyerang', 'Attacker'], style: ['Agresif jarak dekat, efek terbakar dari waktu ke waktu', 'Aggressive up close, burns over time'],
     hp: 950, spd: 4.6, atk: 1.1, def: .95, jump: 11.5, tempo: .95, stats: [4, 4, 2, 2],
-    look: { h: .98, bulk: .95, sh: .95, skin: 0xe8a878, c1: 0xb3261e, c2: 0x2a1a1a, hair: 0xff7a1a, style: 'flame' },
+    look: { h: .98, bulk: .95, sh: .95, skin: 0xe8a878, c1: 0xb3261e, c2: 0x2a1a1a, hair: 0xff7a1a, style: 'glb', base: 'flame' },
     moves: {
       // ciri Api: agresif jarak dekat. Kombo Light jadi 4 pukulan (sikutan cepat di urutan ke-3) ditutup tinju yang meledak,
       // H-H-H ditutup ledakan api jarak dekat; keduanya membakar lebih lama dari serangan biasa.
@@ -302,7 +330,7 @@ export const CHARS: CharDef[] = [
     id: 'terrok', name: 'Terrok', elem: 'batu', price: 0,
     role: ['Penahan', 'Tank'], style: ['Lambat tapi sangat kuat, pertahanan tinggi', 'Slow but very strong, high defense'],
     hp: 1220, spd: 3.4, atk: 1.14, def: 1.14, jump: 9.8, tempo: 1.28, stats: [5, 1, 5, 3],
-    look: { h: 1.1, bulk: 1.5, sh: 1.35, skin: 0x9a7758, c1: 0x6b4a32, c2: 0xd9b24f, hair: 0x54402f, style: 'rock' },
+    look: { h: .95, bulk: 1.5, sh: 1.35, skin: 0x9a7758, c1: 0x6b4a32, c2: 0xd9b24f, hair: 0x54402f, style: 'glb', base: 'rock' },
     moves: {
       // ciri Batu: lambat tapi berat & sulit dihentikan. Kombo Light hanya 2 pukulan, ditutup hantaman palu ber-armor;
       // semua Heavy ber-armor dan H-H-H ditutup duri batu yang mencuat dari tanah.
@@ -363,7 +391,7 @@ export const CHARS: CharDef[] = [
     id: 'sylva', name: 'Sylva', elem: 'tumbuhan', price: 500,
     role: ['Pengendali', 'Controller'], style: ['Jebakan akar, memperlambat lawan, regenerasi pelan', 'Root traps, slows the foe, slow regeneration'],
     hp: 1020, spd: 4.1, atk: 1.05, def: 1.04, jump: 11, tempo: 1, regen: .004, stats: [3, 2, 4, 5],
-    look: { h: .97, bulk: .95, sh: .95, skin: 0xe9c9a2, c1: 0x1f7a45, c2: 0x7b4f2c, hair: 0x2fc46c, style: 'leaf' },
+    look: { h: .97, bulk: .95, sh: .95, skin: 0xe9c9a2, c1: 0x1f7a45, c2: 0x7b4f2c, hair: 0x2fc46c, style: 'glb', base: 'leaf' },
     moves: {
       // ciri Tumbuhan: kontrol & bertahan lama. L-L-L ditutup sulur yang mencuat di jarak menengah dan mengakar lawan,
       // H-H-H ditutup tendangan yang memekarkan bunga berduri: memulihkan banyak HP Sylva dan memperlambat lawan.
@@ -415,6 +443,13 @@ export const CHARS: CharDef[] = [
     look: { h: 1.12, bulk: 1.2, sh: 1.15, skin: 0x6e9a4e, c1: 0x2f5f52, c2: 0xc4c6c9, hair: 0x111111, style: 'glb' },
     moves: ulrakMoves(),
   },
+  {
+    id: 'sifu', name: 'Sifu Wing', elem: 'netral', price: 700, parry: true,
+    role: ['Ahli Kung Fu', 'Counter Master'], style: ['Jarak sangat dekat: pukulan lurus beruntun dan Pukulan Satu Inci yang menjebol tangkisan. Pasif Tangkis Lekat: tekan tangkis tepat sebelum kena untuk menepis tanpa damage, lalu balas selagi lawan terhuyung.', 'Very close range: chain punches and a guard-breaking One-Inch Punch. Passive Sticky Hands: tap block right before a hit to parry it for no damage, then counter while the foe staggers.'],
+    hp: 1000, spd: 4.7, atk: 1.04, def: 1, jump: 10.5, tempo: .84, stats: [3, 5, 4, 1],
+    look: { h: 1, bulk: .95, sh: 1, skin: 0xe2b48c, c1: 0x4a4b57, c2: 0xece6d6, hair: 0x18161a, style: 'glb', base: 'sifu' },
+    moves: sifuMoves(),
+  },
 ];
 
 // Bos Mode Cerita: berganti elemen secara berurutan (pola yang bisa dipelajari).
@@ -442,6 +477,8 @@ export const ARENAS: ArenaDef[] = [
   { id: 'awan', name: ['Puncak Awan', 'Cloud Summit'], elem: 'angin', price: 250, vibe: ['Platform melayang di atas awan', 'A platform floating above the clouds'], effect: ['Angin kencang mengubah arah dorongan; jatuh dari tepi = ring-out', 'Strong wind bends knockback; falling off the edge = ring-out'] },
   { id: 'hutan', name: ['Hutan Kuno', 'Ancient Forest'], elem: 'tumbuhan', price: 250, vibe: ['Hutan berlumut, cahaya hijau berkabut', 'Mossy forest in misty green light'], effect: ['Akar muncul acak dan memperlambat gerak', 'Roots sprout at random and slow movement'] },
   { id: 'menara', name: ['Menara Badai', 'Storm Spire'], elem: 'petir', price: 250, vibe: ['Menara tinggi di tengah badai malam', 'A tall spire in a night storm'], effect: ['Sambaran petir acak pada titik yang ditandai lebih dulu', 'Random lightning strikes on pre-marked spots'] },
+  { id: 'kota', name: ['Jalan Kota', 'City Street'], elem: null, price: 300, vibe: ['Jalan raya kota saat senja, ruko dan lampu neon', 'A city street at dusk, shophouses and neon lights'], effect: ['Motor ngebut melintas berkala; lompati atau tangkis', 'Speeding motorbikes cross periodically; jump over or block'] },
+  { id: 'oktagon', name: ['Oktagon', 'The Octagon'], elem: null, price: 300, vibe: ['Kandang segi delapan di bawah lampu sorot dan sorak penonton', 'An eight-sided cage under spotlights and a roaring crowd'], effect: ['Lawan yang terlempar ke pagar kena damage tambahan dan memantul', 'Fighters launched into the fence take extra damage and bounce off'] },
   { id: 'dojo', name: ['Dojo', 'Dojo'], elem: null, price: 0, vibe: ['Arena latihan netral', 'Neutral training hall'], effect: ['Tanpa bonus dan tanpa efek', 'No bonus and no effects'] },
 ];
 export const arenaById = (id: string) => ARENAS.find(a => a.id === id)!;

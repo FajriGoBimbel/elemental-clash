@@ -26,6 +26,8 @@ const each = (pos, fn) => { const q = []; for (let i = 0; i < pos.getCount(); i+
 const paint = (pos, col, fn) => { const q = []; for (let i = 0; i < pos.getCount(); i++) { pos.getElement(i, q); const c = fn(q[0], q[1], q[2]); if (c != null) col.setElement(i, lin(c)); } };
 /** Hapus segitiga (mesh belum di-index: tiap 3 verteks berurutan) yang memenuhi fn(cx, cy, cz) dengan meruntuhkannya ke satu titik. */
 const cull = (pos, fn) => { const a = [], b = [], c = []; for (let i = 0; i + 2 < pos.getCount(); i += 3) { pos.getElement(i, a); pos.getElement(i + 1, b); pos.getElement(i + 2, c); if (fn((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3)) { pos.setElement(i + 1, a); pos.setElement(i + 2, a); } } };
+/** Seperti cull, tetapi segitiga dibuang bila SALAH SATU verteksnya memenuhi fn(x, y, z) (tepi potongan bersih, tanpa serpihan). */
+const cullAny = (pos, fn) => { const a = [], b = [], c = []; for (let i = 0; i + 2 < pos.getCount(); i += 3) { pos.getElement(i, a); pos.getElement(i + 1, b); pos.getElement(i + 2, c); if (fn(...a) || fn(...b) || fn(...c)) { pos.setElement(i + 1, a); pos.setElement(i + 2, a); } } };
 const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const bump = (c, r, x) => 1 - smoothstep(0, 1, Math.abs(x - c) / r);
 const scale = (pos, k) => { const q = []; for (let i = 0; i < pos.getCount(); i++) { pos.getElement(i, q); pos.setElement(i, q.map(x => x * k)); } };
@@ -116,6 +118,41 @@ const CHARS = {
     },
     palAfter: { 'garment-boots': { '27,22,22': 0x23232b, '20,22,26': 0x9e1b2f, '4,4,6': 0x111114 } },
   },
+  // Sifu Wing (CR-010): guru Wing Chun berjubah changshan. Model manusia yang sama dengan Raka, tanpa tudung/senjata; rompi → atasan
+  // jubah (dada rata, manset putih). Model dasar hanya punya pelat wajah: masker dipakai sebagai dagu & leher berwarna kulit;
+  // tempurung kepala, telinga, rambut pendek, kancing simpul, dan rok jubah sampai betis dibuat di GlbRig.
+  sifu: {
+    src: 'human-assassin-base.glb',
+    drop: ['garment-harness', 'garment-capelet', 'garment-pauldrons', 'garment-hood', 'garment-knee-pads', 'stiletto', 'garment-hair'],
+    skin: ['garment-mask', 'garment-gloves'], // berwarna kulit: pakai material kulit (palet pemain 2 tidak mencerahkannya)
+    pal: {
+      body: { '194,144,112': 0xe3b994, '128,87,63': 0xc39672, '4,3,2': 0xd2a782, '11,4,2': 0xa8705c, '3,3,4': 0x1a1418 }, // kulit kuning langsat; garis riasan mata disamakan dengan kulit, bibir lebih pucat
+      'garment-collar': { '46,47,51': 0x3e3f4a, '25,25,27': 0x3e3f4a },
+      'garment-mask': { '25,25,27': 0xe3b994 },
+      'garment-back-panel': { '95,22,34': 0x3e3f4a }, // menutup punggung atas (atasan rompi terbuka di belakang)
+      'garment-trousers': { '27,28,34': 0x1d1d24 },
+      'garment-bracers': { '41,42,48': 0x3e3f4a },
+      'garment-gloves': { '51,38,34': 0xe3b994, '26,19,17': 0xc39672 }, // sarung tangan → tangan telanjang
+    },
+    shape: {
+      // rompi berkorset → atasan changshan: dada rata, pinggang lurus, sedikit longgar
+      'garment-jerkin': (pos, col) => {
+        each(pos, (x, y, z) => {
+          if (y > 1.12 && y < 1.33 && z > .085) z = .085 + (z - .085) * .3;
+          const ax = Math.abs(x), inner = 1 - smoothstep(.22, .3, ax);
+          x *= 1 + .3 * bump(1.05, .13, y) * inner;
+          const k = 1 + .06 * inner * smoothstep(.88, .95, y); x *= k; z = .01 + (z - .01) * k;
+          return [x, y, z];
+        });
+        paint(pos, col, () => 0x3e3f4a); // segitiga rompi terlalu besar untuk dicat kancing: kancing dibuat di GlbRig
+      },
+      'garment-mask': (pos, col) => paint(pos, col, (x, y) => y < 1.395 ? 0x3e3f4a : null), // pangkal leher di dalam kerah = kain jubah (celah kerah tertutup)
+      'garment-collar': (pos, col) => paint(pos, col, (x, y) => y > 1.435 ? 0xece6d6 : null), // tepi kerah tegak putih
+      'garment-bracers': (pos, col) => paint(pos, col, x => Math.abs(x) > .575 ? 0xece6d6 : 0x3e3f4a), // lengan jubah sampai pergelangan + manset putih terlipat
+      body: pos => each(pos, (x, y, z) => [Math.abs(x) < .1 && y > 1.45 && y < 1.53 ? x * 1.1 : x, y, z]), // wajah sedikit lebih lebar
+      'garment-boots': (pos, col) => paint(pos, col, (x, y) => y < .03 ? 0xf2efe6 : 0x15151a), // sepatu kain hitam bersol putih
+    },
+  },
   // Ulrak: orc pemburu. Kulit lebih cerah agar terbaca di arena gelap, bulu serigala abu-perak, aksen mint (Angin) di busur & panah
   ulrak: {
     src: 'orc-hunter-base.glb',
@@ -130,6 +167,51 @@ const CHARS = {
     },
     shape: {},
   },
+  // ---- CR-007: pengganti model prosedural karakter awal ----
+  // Pyrra (Api): kultus api → petarung api. Jubah merah tua Pyrra dipotong selutut (tendangan terlihat), kulit hangat,
+  // tudung dilepas (diganti rambut api di glbrig.ts), sulaman jingga menyala (lihat glowShader: warna hangat terang = emissive)
+  pyrra: {
+    src: 'fire-cultist-base.glb',
+    drop: ['garment-hood'],
+    pal: {
+      body: { '31,11,8': 0xd8956a, '7,3,2': 0x7a4630, '43,22,16': 0xe8a878, '11,4,3': 0xc0805a, '69,48,37': 0xa0503a, '255,65,5': 0xff8a1f },
+      'garment-robe': { '100,17,6': 0xb3261e, '65,15,10': 0x8a1c16, '50,12,9': 0x6e1612, '90,16,11': 0xa0221a, '31,15,10': 0x5a1a14, '38,17,13': 0x3a2420, '31,11,8': 0x2a1a1a, '164,24,3': 0xffb02e },
+      'garment-belt': { '51,18,13': 0x3a2420, '29,11,8': 0x2a1a1a },
+    },
+    shape: {
+      // jubah sampai mata kaki → selutut, ujungnya diberi pita jingga menyala
+      'garment-robe': (pos, col) => { cullAny(pos, (x, y) => y < .56); paint(pos, col, (x, y) => y < .64 ? 0xff9a1f : null); },
+      // kaki kultus yang kurus dipertebal (tiap kaki di sekitar porosnya sendiri), naik halus ke pinggul
+      body: (pos, col) => {
+        for (const sd of [1, -1]) { const q = []; slim(pos, i => { pos.getElement(i, q); return Math.sign(q[0]) === sd && q[1] < .9 && Math.abs(q[0]) < .3; }, 1.6); }
+        paint(pos, col, (x, y) => Math.abs(x) < .3 && y > .07 && y < .56 ? (y > .5 || y < .12 ? 0xff8a1f : 0x2a1a1a) : null); // pembalut betis gelap berpita jingga
+      },
+    },
+  },
+  // Sylva (Tumbuhan): raksasa akar → penjaga hutan. Kulit kayu hangat, lumut jadi daun segar, jamur jadi bunga merah muda,
+  // mata menyala hijau, mahkota ranting berdaun
+  sylva: {
+    src: 'root-colossus-base.glb',
+    pal: {
+      body: { '90,38,25': 0x8a5a32, '63,27,18': 0x6e4626, '30,12,9': 0x4a2e1a, '17,8,6': 0x2e1c10, '82,61,9': 0x2fc46c, '122,95,15': 0x7ee08a, '37,27,5': 0x1f7a45,
+        '175,141,95': 0xffd6e8, '141,23,12': 0xff8fc0, '206,100,63': 0xff6fae, '222,90,8': GLOW, '255,222,50': GLOW, '69,30,19': 0x5e3a20 },
+      'garment-mantle': { '82,61,9': 0x2fc46c, '122,95,15': 0x7ee08a, '37,27,5': 0x1f7a45, '69,30,19': 0x5e3a20, '175,141,95': 0xffd6e8, '141,23,12': 0xff8fc0, '206,100,63': 0xff6fae },
+      'garment-hood': { '90,38,25': 0x8a5a32, '63,27,18': 0x6e4626, '17,8,6': 0x2e1c10 },
+    },
+    shape: {
+      body: (pos, col) => paint(pos, col, (x, y) => y > 3.55 ? (Math.abs(x) * 7 + y * 5) % 1 < .5 ? 0x2fc46c : 0x58d68a : null), // ujung ranting di kepala berdaun
+    },
+  },
+  // Terrok (Batu): golem tungku → golem batu. Lava jadi urat bijih emas, badan batu abu-cokelat, inti dada & mata amber menyala
+  terrok: {
+    src: 'furnace-golem-base.glb',
+    pal: {
+      body: { '13,6,6': 0x5e5044, '25,11,12': 0x7a6652, '43,20,22': 0x957d63, '255,50,2': 0xd9a441, '206,16,1': 0x4a3f36,
+        '255,175,17': 0xffc040, '255,76,4': 0xe0882a, '255,26,2': 0x8a5a2a, '26,3,2': 0x2a2420, '4,2,2': 0x1a1612, '255,175,11': 0xffd04a, '7,3,3': 0x2a2420 },
+      'garment-loincloth': { '23,8,8': 0x6b4a32, '6,2,2': 0x3a2a1e },
+    },
+    shape: {},
+  },
 };
 
 const io = new NodeIO().registerExtensions([EXTMeshoptCompression, KHRMeshQuantization]).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
@@ -141,7 +223,7 @@ for (const id of process.argv.slice(2).length ? process.argv.slice(2) : Object.k
     if (cfg.drop?.includes(name)) { n.setMesh(null); continue; }
     mesh.setName(name);
     for (const p of mesh.listPrimitives()) {
-      p.setMaterial(mat(name === 'body' ? 'skin' : name === 'stiletto' || name === 'rapier-body' ? 'metal' : 'cloth'));
+      p.setMaterial(mat(name === 'body' || cfg.skin?.includes(name) ? 'skin' : name === 'stiletto' || name === 'rapier-body' ? 'metal' : 'cloth'));
       const col = p.getAttribute('COLOR_0'), pos = p.getAttribute('POSITION');
       const map = Object.fromEntries(Object.entries(cfg.pal[name] || {}).map(([k, v]) => [k, lin(v)])), v = [];
       const after = Object.fromEntries(Object.entries(cfg.palAfter?.[name] || {}).map(([k, v]) => [k, lin(v)]));

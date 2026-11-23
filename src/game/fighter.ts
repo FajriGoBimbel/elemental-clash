@@ -13,6 +13,8 @@ export const MAX_STAM = 3;
 const STAM_REGEN = .6, BREAK_COST = 2;
 /** damage racun per tick (0,5 dtk) per tingkat: tingkat 3 selama 4 dtk (7 tick) ≈ 65 */
 export const POISON_TICK = 3.1;
+/** Tangkis Lekat (Sifu Wing): jendela tepis dan jeda antartekanan (detik) */
+export const PARRY_WIN = .2, PARRY_CD = .5;
 
 export class Fighter {
   x = 0; y = 0; vx = 0; vy = 0; push = 0; face = 1;
@@ -32,6 +34,8 @@ export class Fighter {
   poison = 0; poisonT = 0; poisonTick = 0; airBonus = 0;
   /** Raka: mark = sisa tanda pisau; jumps = sisa lompat ganda; upPrev = tombol atas frame sebelumnya (deteksi tekan) */
   mark = 0; jumps = 0; private upPrev = false;
+  /** Sifu Wing (Tangkis Lekat): sisa jendela tepis sejak tombol tangkis ditekan, dan jeda sebelum bisa menepis lagi */
+  parryT = 0; parryCd = 0;
   emo = 1; landed = false; airUsed = false; dashDir = 1; comboN = 0; hitSeq = 0; chargeT = 0;
   private blkPrev = false;
   elem: Elem;
@@ -43,7 +47,7 @@ export class Fighter {
     this.x = x; this.y = 0; this.vx = this.vy = this.push = 0; this.face = face; this.hp = this.def.hp;
     this.stam = MAX_STAM; this.stamWait = 0; this.state = 'idle'; this.st = 0; this.move = null;
     this.cd1 = this.cd2 = this.burn = this.slow = this.root = this.inv = this.lock = this.held = 0; this.comboN = 0;
-    this.bleed = this.ambush = this.cloak = 0; this.poison = this.poisonT = 0; this.mark = this.jumps = 0;
+    this.bleed = this.ambush = this.cloak = 0; this.poison = this.poisonT = 0; this.mark = this.jumps = 0; this.parryT = this.parryCd = 0;
     this.buf = { atk: 0, hvy: 0, s1: 0, dash: 0, ult: 0, emote: 0 };
   }
   get grounded() { return this.y <= 0.001; }
@@ -123,6 +127,10 @@ export class Fighter {
     if (inp.emote) this.emo = inp.emote;
     for (const k of ['atk', 'hvy', 's1', 'dash', 'ult', 'emote'] as const) b[k] = inp[k] ? .16 : b[k] - dt;
     const blkTap = inp.block && !this.blkPrev; this.blkPrev = inp.block;
+    // Tangkis Lekat: tiap tekanan tangkis membuka jendela tepis 0,2 dtk, paling cepat sekali per 0,5 dtk
+    this.parryT = Math.max(0, this.parryT - dt); this.parryCd = Math.max(0, this.parryCd - dt);
+    if (d.parry && blkTap && this.parryCd <= 0 && this.actionable) { this.parryT = PARRY_WIN; this.parryCd = PARRY_CD; }
+    if (!inp.block) this.parryT = 0;
     this.st += dt;
     const spd = d.spd * (this.slow > 0 ? .55 : 1);
     if (this.held > 0) { this.held -= dt; this.vx = this.vy = this.push = 0; if (this.state === 'down') this.st = 0; return; }
@@ -183,7 +191,7 @@ export class Fighter {
           this.chargeT = 0;
         }
         const total = this.su + this.ac + this.re;
-        if (mv.lunge && this.mt >= this.su * .5 && this.mt < this.su + this.ac && !(mv.pin && this.hitDone)) this.vx = this.face * mv.lunge * (this.root > 0 ? 0 : 1);
+        if (mv.lunge && this.mt >= this.su * .5 && this.mt < this.su + this.ac && !((mv.pin || mv.flurry) && this.hitDone)) this.vx = this.face * mv.lunge * (this.root > 0 ? 0 : 1);
         else if (this.grounded) this.vx = 0;
         // lompatan mundur (Lompat Mundur Tembak) tidak boleh membawa keluar platform Puncak Awan
         if (mv.lunge && mv.lunge < 0 && m.ringOut && Math.sign(this.vx) === Math.sign(this.x) && Math.abs(this.x) > m.edge - 1.3) this.vx = 0;

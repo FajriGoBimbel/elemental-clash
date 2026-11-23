@@ -293,6 +293,23 @@ export class FightView {
           fire: () => { fx.ring(e.x, .05, 0, ELEMS.angin.col, .4, e.w / 2, .35); },
           end: () => { fx.flash(e.x, .8, .2, ELEMS.angin.acc, 2, .2); fx.ring(e.x, .05, 0, 0xffffff, .4, e.w / 2 + .5, .4); fx.burst(e.x, .4, .2, 30, 0xd8d0c0, 6, .7, .18, { g: 14, solid: true, up: 4 }); this.shake = .5; } };
       }
+      case 'motor': { // Motor Ngebut (Jalan Kota): motor bebek + pengendara merunduk berhelm, lampu depan menyala
+        const d = e.dir || 1, M = (c: number) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+        const bx = (w: number, h: number, dd: number, c: THREE.Material, x: number, y: number, z = 0, rz = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, dd), c); o.position.set(x * d, y, z); o.rotation.z = rz * d; o.castShadow = true; g.add(o); return o; };
+        const wheels = [-.55, .55].map(x => { const w = new THREE.Mesh(new THREE.TorusGeometry(.24, .09, 6, 14), M(0x1a1a1e)); w.position.set(x * d, .33, 0); g.add(w); const hub = new THREE.Mesh(new THREE.BoxGeometry(.36, .06, .06), M(0xb8bcc4)); w.add(hub); return w; });
+        const body = M(0xd83a2a), dark = M(0x2a2a32), skin = M(0xc68a5e), jacket = M(0x2f8f4a), helm = M(0xf2c230);
+        bx(.9, .22, .34, body, 0, .58); bx(.4, .4, .3, body, .45, .72, 0, -.35); bx(.5, .12, .36, dark, -.12, .76); bx(.06, .5, .06, dark, .58, .62, 0, -.35);
+        bx(.36, .08, .5, dark, .52, .98); bx(.1, .12, .16, new THREE.MeshBasicMaterial({ color: 0xfff6d0 }), .66, .88); bx(.06, .08, .14, new THREE.MeshBasicMaterial({ color: 0xff3030 }), -.58, .7);
+        bx(.4, .46, .36, jacket, -.05, 1.0, 0, -.7); bx(.22, .34, .14, M(0x24324a), .05, .66, .14, .4); bx(.22, .34, .14, M(0x24324a), .05, .66, -.14, .4);
+        bx(.36, .09, .09, jacket, .3, 1.02, .17, -.25); bx(.36, .09, .09, jacket, .3, 1.02, -.17, -.25);
+        const h = new THREE.Mesh(new THREE.SphereGeometry(.17, 12, 9), helm); h.position.set(.22 * d, 1.26, 0); g.add(h); bx(.1, .1, .22, new THREE.MeshBasicMaterial({ color: 0x223040 }), .36, 1.24); bx(.06, .06, .06, skin, .3, 1.12);
+        const beam = new THREE.Mesh(new THREE.ConeGeometry(.6, 3, 12, 1, true), this.basic(0xfff2c8, .18)); beam.rotation.z = d * Math.PI / 2; beam.position.set(d * 2.1, .85, 0); g.add(beam);
+        g.position.y = 0; this.group.add(g);
+        return { o: g, upd: (_, dt) => {
+          g.position.set(e.x, Math.abs(Math.sin(this.time * 40)) * .02, 0); for (const w of wheels) w.rotation.z -= d * dt * 40;
+          if (Math.abs(e.x) < W + 1) { this.shake = Math.max(this.shake, .05); for (let i = 0; i < 2; i++) fx.one(e.x - d * rnd(.6, 1), rnd(.05, .4), rnd(-.3, .3), -d * rnd(1, 3), rnd(.2, 1), 0, .45, .16, i ? 0x8a8494 : 0xc8c0b8, 0, true, 2); }
+        } };
+      }
       case 'roof': { // penanda titik jatuh Serangan Atap
         const mark = this.marker(e, 0xff3b4e);
         return { mark, upd: () => { (mark.material as THREE.MeshBasicMaterial).opacity = .25 + Math.abs(Math.sin(e.t * 18)) * .45; if (Math.random() < .5) fx.one(e.x + rnd(-.8, .8), .05, rnd(-.6, .6), 0, rnd(.5, 1.5), 0, .3, .08, 0xff3b4e); },
@@ -371,6 +388,8 @@ export class FightView {
         // getaran naik tiap pukulan kombo; penutup: getaran besar, kamera menyentak ke titik kena, kilat putih besar
         this.shake = Math.max(this.shake, e.kind === 'block' ? .04 : e.fin ? .55 : (e.strong ? .3 : .12) * (1 + Math.min(5, (e.n || 1) - 1) * .15));
         if (e.fin) { this.punch = { x: e.x, y: e.y, t: .32 }; const ff = !!e.att?.move?.vis && !!e.elem; fx.flash(e.x, e.y, .4, ff ? ELEMS[e.elem as Elem].col : 0xffffff, ff ? .8 : 2.6, .16); /* gerakan ber-efek khas: kilat kecil berwarna elemen agar efeknya tidak tertutup */ fx.ring(e.x, e.y, .3, e.elem ? ELEMS[e.elem as Elem].acc : 0xffffff, .3, 2.4, .3, false); }
+        // Pukulan Satu Inci: gelombang kejut bulat menembus badan lawan
+        if (e.att?.move?.vis === 'inch' && e.kind !== 'block') { fx.ring(e.x, e.y, .3, 0xffffff, .2, 2.8, .32, false, .22); fx.ring(e.x + e.dir * .6, e.y, .3, 0xff4d4d, .1, 1.6, .28, false, .14); fx.burst(e.x, e.y, .3, 22, 0xffffff, 10, .25, .1, { drag: 5 }); }
         if (e.kind === 'break') { fx.ring(e.x, e.y, .3, 0xff4a4a, .3, 2, .35, false); fx.burst(e.x, e.y, .3, 24, 0xffd0d0, 9, .35, .13); }
         // tinju berapi kena: bola api meledak, cincin api, bara beterbangan, asap gelap membubung
         if (e.att?.move?.vis === 'fireFist' && e.kind !== 'block' && e.att.move.multi) fx.burst(e.x, e.y, .3, 16, 0xff5a1f, 5, .4, .2, { up: 2, g: -3 }); // versi rentetan: semburan kecil tiap pukulan
@@ -455,6 +474,13 @@ export class FightView {
       case 'elemShift': this.views[e.f.idx].model.setElem(e.f.elem); fx.ring(e.f.x, e.f.y + 1.1, .2, ELEMS[e.f.elem as Elem].col, .3, 2.6, .5, false); fx.burst(e.f.x, e.f.y + 1.1, .2, 30, ELEMS[e.f.elem as Elem].col, 6, .6, .16); break;
       case 'fallStart': fx.burst(e.f.x, .2, .2, 14, 0xffffff, 4, .5, .2, { solid: true }); break;
       case 'round': this.cine = null; break;
+      case 'warn': if (e.kind === 'motor') this.av.signal?.(e.dir); break;
+      case 'cageSlam': { // Benturan Pagar (Oktagon)
+        this.av.cage?.(e.side); this.shake = Math.max(this.shake, .5);
+        fx.flash(e.x, e.y, 0, 0xffffff, 1.6, .18); fx.ring(e.x - e.side * .1, e.y, 0, 0xffffff, .3, 1.8, .3, false);
+        fx.burst(e.x - e.side * .2, e.y, 0, 26, 0xe9e6e0, 6, .5, .1, { g: 10 }); fx.burst(e.x - e.side * .2, e.y, 0, 10, 0xb8343a, 4, .4, .08);
+        break;
+      }
       // ---- Umbra ----
       case 'blink': { // asap di titik asal & tujuan
         for (const x of [e.from, e.to]) { fx.burst(x, 1, .2, 26, 0x1d1530, 3, .55, .3, { up: 1.2, solid: true, spread: .3 }); fx.burst(x, 1, .2, 14, ELEMS.bayangan.acc, 6, .3, .1, { drag: 4 }); }
@@ -463,6 +489,13 @@ export class FightView {
       case 'airJump': fx.ring(e.f.x, e.f.y + .1, 0, 0xffffff, .3, 1, .25); fx.burst(e.f.x, e.f.y + .1, .2, 10, 0xffffff, 3, .3, .08, { flat: true }); break;
       case 'wallJump': fx.burst(e.f.x - e.f.face * .3, e.f.y + .9, .2, 16, 0xd8d0c0, 4, .5, .15, { solid: true }); fx.ring(e.f.x - e.f.face * .3, e.f.y + .9, .2, 0xffffff, .3, 1.2, .25, false); break;
       case 'farShot': fx.ring(e.x, e.y - .4, .3, ELEMS.angin.col, .2, 1.3, .25, false, .1); fx.burst(e.x, e.y - .4, .3, 12, ELEMS.angin.acc, 5, .3, .07, { drag: 4 }); break;
+      // ---- Sifu Wing ----
+      case 'parry': { // tepisan: kilat putih tajam di tangan depan, percikan, getar kecil
+        fx.flash(e.x, e.y, .4, 0xffffff, 1.1, .12); fx.ring(e.x, e.y, .3, 0xffffff, .15, 1.3, .2, false, .18); fx.ring(e.x, e.y, .3, 0xff4d4d, .1, .8, .2, false, .1);
+        fx.burst(e.x, e.y, .3, 14, 0xfff4d6, 7, .22, .08, { drag: 4 }); this.shake = Math.max(this.shake, .22); break;
+      }
+      case 'chainPunch': fx.burst(e.x, e.y, .3, 6, 0xffffff, 6, .15, .08, { drag: 5 }); fx.ring(e.x, e.y, .3, 0xffffff, .1, .7, .12, false, .12); this.shake = Math.max(this.shake, .16); break;
+      case 'inchFinish': fx.flash(e.x, e.y, .4, 0xffffff, 2.4, .16); fx.ring(e.x, e.y, .3, 0xffffff, .3, 3.4, .4, false, .25); fx.ring(e.x, e.y, .3, 0xff4d4d, .2, 2.2, .35, false, .16); this.shake = Math.max(this.shake, .6); break;
       case 'markHit': fx.ring(e.x, e.y, .3, 0xff3b4e, .2, 1.4, .25, false, .1); break;
       case 'roofLand': fx.burst(e.f.x, 1.5, .2, 18, 0x23232b, 3, .4, .2, { solid: true }); break;
       case 'poison': fx.burst(e.f.x, e.f.y + e.f.hurtH * .7, .3, 8 + e.n * 4, ELEMS.racun.col, 2.5, .6, .12, { up: 1, solid: true }); break;
