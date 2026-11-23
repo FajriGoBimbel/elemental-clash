@@ -7,8 +7,10 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-const URLS: Record<string, string> = { umbra: 'models/umbra.glb', grikk: 'models/grikk.glb', raka: 'models/raka.glb', ulrak: 'models/ulrak.glb', pyrra: 'models/pyrra.glb', sylva: 'models/sylva.glb', terrok: 'models/terrok.glb', sifu: 'models/sifu.glb' };
+const URLS: Record<string, string> = { umbra: 'models/umbra.glb', grikk: 'models/grikk.glb', raka: 'models/raka.glb', ulrak: 'models/ulrak.glb', pyrra: 'models/pyrra.glb', sylva: 'models/sylva.glb', terrok: 'models/terrok.glb', sifu: 'models/sifu.glb', aqualis: 'models/aqualis.glb', zephyr: 'models/zephyr.glb', voltrix: 'models/voltrix.glb' };
 const cache = new Map<string, GLTF>();
+/** Karakter dari human-assassin-base yang kepalanya dilengkapi di GlbRig.humanHead (masker = dagu & leher). */
+const HUMAN_HEAD = new Set(['sifu', 'aqualis', 'voltrix']);
 /** Memuat semua model GLB karakter sekali (dipanggil sebelum potret dibuat). Gagal = karakter tetap tampil prosedural. */
 export async function loadModels() {
   const ld = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -26,10 +28,11 @@ const OUT_W = .011;
  *  jingga/amber terang (merah linear ≥ 0,97, biru ≤ 0,1; mis. #ff9a1f, #ffc040). */
 /** Pergeseran warna palet pemain 2 di shader (pengali warna tidak bisa mengubah hue):
  *  'blue' = verteks dominan merah → biru (jubah api biru Pyrra), 'autumn' = verteks dominan hijau → merah-jingga (daun gugur Sylva). */
-type Hue = 'blue' | 'autumn';
+type Hue = 'blue' | 'autumn' | 'rot';
 const HUE: Record<Hue, string> = {
   blue: 'vc = (vc.r > vc.g && vc.r > vc.b) ? vc.bgr : vc;',
   autumn: 'vc = (vc.g > vc.r && vc.g > vc.b) ? vec3(vc.g * 1.15, vc.g * .42, vc.b * .25) : vc;',
+  rot: 'vc = vc.brg;', // kanal diputar: toska → ungu, hijau giok → violet, indigo → merah (CR-011)
 };
 function glowShader(m: THREE.Material, hue?: Hue) {
   m.onBeforeCompile = s => {
@@ -52,6 +55,7 @@ const ALT: Record<string, Partial<Record<'skin' | 'cloth' | 'metal', number | Hu
   pyrra: { cloth: 'blue' },                      // jubah merah → api biru
   sylva: { skin: 'autumn', cloth: 'autumn' },    // musim gugur: daun merah-jingga
   terrok: { skin: 0xa8bcd8, cloth: 0xa8bcd8 },   // batu kebiruan
+  aqualis: { cloth: 'rot' }, zephyr: { cloth: 'rot' }, voltrix: { cloth: 'rot' },
 };
 /** Material toon bersama untuk satu karakter (dipakai model utama & minion). */
 function toonFor(kind: string, grad: THREE.Texture, alt: boolean, id = '') {
@@ -99,6 +103,8 @@ export class GlbRig {
   root: THREE.Object3D; toon: THREE.MeshToonMaterial[] = []; outlines: THREE.Object3D[] = [];
   private maps: Map1[] = []; private hips: THREE.Bone; private hipsParentInv = new THREE.Matrix4(); private hipsParentQ = new THREE.Quaternion();
   private sway: { o: THREE.Object3D; a: number; s: number; base: THREE.Euler }[] = [];
+  /** cincin air Aqualis: berdenyut pelan */
+  private pulse: { o: THREE.Object3D; k: number }[] = [];
   private spine: THREE.Bone[] = [];
   private mixer: THREE.AnimationMixer; private clips: THREE.AnimationClip[]; private clipOn: string | null = null; private lastT = -1;
 
@@ -125,7 +131,7 @@ export class GlbRig {
     for (const m of meshes) {
       m.material = toon((m.material as THREE.Material).name || `${id}-cloth`); m.castShadow = true; m.frustumCulled = false;
       if (id === 'umbra' && m.name === 'garment-hood') { m.visible = false; continue; } // diganti tudung terangkat (lihat accessories)
-      if (id === 'sifu' && m.name === 'garment-mask') continue; // masker = wajah bawah Sifu: tanpa outline agar tidak ada garis di pipi
+      if (HUMAN_HEAD.has(id) && m.name === 'garment-mask') continue; // masker = wajah bawah: tanpa outline agar tidak ada garis di pipi
       const geo = smooth(m.geometry); if (m.name === 'garment-hood') geo.userData.hoodOl = true;
       let o: THREE.Mesh;
       if ((m as THREE.SkinnedMesh).isSkinnedMesh) { const sk = m as THREE.SkinnedMesh, so = new THREE.SkinnedMesh(geo, ol); so.bind(sk.skeleton, sk.bindMatrix); o = so; }
@@ -137,7 +143,10 @@ export class GlbRig {
     if (id === 'grikk') this.bottles(bone);
     if (id === 'raka') this.hoodie(bone);
     if (id === 'ulrak') this.quiver(bone);
-    if (id === 'sifu') this.robe(bone, meshes, ol, alt);
+    if (id === 'sifu') this.sifuLook(bone, meshes, ol, alt);
+    if (id === 'aqualis') this.aqualisLook(bone, meshes, ol, alt);
+    if (id === 'zephyr') this.zephyrLook(bone, alt);
+    if (id === 'voltrix') this.voltrixLook(bone, meshes, alt);
     if (id === 'pyrra') this.flameHair(bone, alt);
     // genggaman: bilah senjata diluruskan searah lengan bawah (model dasar memegangnya tegak di pose T)
     const atts: THREE.Object3D[] = []; this.root.traverse(o => { if (o.name.startsWith('attach-held-')) atts.push(o); });
@@ -238,81 +247,164 @@ export class GlbRig {
     this.hood = this.root.getObjectByName('garment-hood') ?? null;
   }
   private hood: THREE.Object3D | null = null;
-  /** Sifu Wing: rok jubah changshan dari pinggang sampai betis, dengan belahan di kedua sisi. Mesh berkulit ke rangka model:
-   *  bagian atas ikut pinggul, makin ke bawah makin ikut paha (kiri/kanan sesuai sisi), jadi kain terangkat saat menendang. */
-  private robe(bone: (n: string) => THREE.Bone, meshes: THREE.Mesh[], ol: THREE.Material, alt: boolean) {
+  // ---------- Alat bantu model manusia (CR-010 Sifu, CR-011 Aqualis/Zephyr/Voltrix) ----------
+  /** Grup di tulang `b` yang sumbunya sama dengan akar model: anak-anaknya ditulis dalam koordinat model dasar (meter, pose T). */
+  private modelFrame(b: THREE.Object3D) { const g = new THREE.Group(); new THREE.Matrix4().copy(b.matrixWorld).invert().multiply(this.root.matrixWorld).decompose(g.position, g.quaternion, g.scale); b.add(g); return g; }
+  private gm() { return (this.toon[0] as THREE.MeshToonMaterial).gradientMap; }
+  private mat(c: number | THREE.Color, o: Partial<THREE.MeshToonMaterialParameters> = {}) { const m = new THREE.MeshToonMaterial({ color: c, gradientMap: this.gm(), ...o }); this.toon.push(m); return m; }
+  /** Palet pemain 2 untuk bagian buatan kode: kanal warna diputar (sama dengan pergeseran 'rot' di shader). */
+  private altC(c: number, alt: boolean) { const k = new THREE.Color(c); return alt ? new THREE.Color(k.b, k.r, k.g) : k; }
+  private part(par: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, p: number[], s: number[] = [1, 1, 1], r: number[] = [0, 0, 0], line = true) {
+    const m = new THREE.Mesh(geo, mat); m.position.fromArray(p); m.scale.fromArray(s); m.rotation.set(r[0], r[1], r[2]); m.castShadow = true; m.frustumCulled = false; par.add(m);
+    if (line) { const o = new THREE.Mesh(geo, outlineBasic); o.scale.setScalar(1.07); m.add(o); this.outlines.push(o); }
+    return m;
+  }
+  /** Rantai ruas yang berayun (kuncir rambut, syal). Mulai di `p` (koordinat model), tiap ruas memanjang ke bawah. */
+  private chain(par: THREE.Object3D, p: number[], segs: { geo: THREE.BufferGeometry; mat: THREE.Material; len: number; tilt: number; amp: number; sp: number }[], line = true) {
+    let at: THREE.Object3D = par, pos = p;
+    for (const sg of segs) {
+      const g = new THREE.Group(); g.position.fromArray(pos); g.rotation.x = sg.tilt; at.add(g);
+      this.part(g, sg.geo, sg.mat, [0, -sg.len / 2, 0], [1, 1, 1], [0, 0, 0], line);
+      this.sway.push({ o: g, a: sg.amp, s: sg.sp, base: g.rotation.clone() }); at = g; pos = [0, -sg.len, 0];
+    }
+  }
+  /** Rok/jubah bawah berkulit dari pinggang ke bawah: bagian atas ikut pinggul, makin ke bawah makin ikut paha kiri/kanan,
+   *  jadi kain terangkat saat menendang. Tanpa belahan (dari samping belahan terbaca sebagai lubang); sisi dalam gelap rata. */
+  private skirt(bone: (n: string) => THREE.Bone, meshes: THREE.Mesh[], ol: THREE.Material, o: { col: THREE.Color; hem?: THREE.Color; y0: number; y1: number; r0: [number, number]; r1: [number, number]; cz?: number }) {
     const body = meshes.find(m => m.name === 'body') as THREE.SkinnedMesh | undefined;
     if (!body?.isSkinnedMesh) return;
     const sk = body.skeleton, bi = (n: string) => sk.bones.indexOf(bone(n)), H = bi('Hips'), LL = bi('LeftUpLeg'), RL = bi('RightUpLeg');
     if (H < 0 || LL < 0 || RL < 0) return;
-    const N = 32, R = 9, Y0 = .99, Y1 = .27, SLIT = .66, cz = -.02;
+    const N = 32, R = 9, cz = o.cz ?? -.02;
     const toMesh = new THREE.Matrix4().copy(body.matrixWorld).invert().multiply(this.root.matrixWorld);
-    const pos: number[] = [], idx: number[] = [], si: number[] = [], sw: number[] = [];
+    const pos: number[] = [], cols: number[] = [], idx: number[] = [], si: number[] = [], sw: number[] = [];
+    // baris kain; tepi bawah (hem) mendapat baris kembar di batasnya agar garis warnanya tegas, bukan gradasi
+    const rows: { t: number; c: THREE.Color }[] = [];
     for (let j = 0; j <= R; j++) {
-      const t = j / R, y = Y0 + (Y1 - Y0) * t, rx = .195 + .085 * t ** 1.3, rz = .14 + .06 * t ** 1.3;
-      const legW = .8 * Math.min(1, t / .55) ** 1.5;
+      const t = j / R;
+      if (o.hem && j === R - 1) rows.push({ t, c: o.col }, { t, c: o.hem });
+      else rows.push({ t, c: o.hem && j >= R - 1 ? o.hem : o.col });
+    }
+    for (const { t, c } of rows) {
+      const y = o.y0 + (o.y1 - o.y0) * t, e = t ** 1.3, rx = o.r0[0] + (o.r1[0] - o.r0[0]) * e, rz = o.r0[1] + (o.r1[1] - o.r0[1]) * e;
+      const ramp = Math.min(1, t / .55) ** 1.5;
       for (let i = 0; i <= N; i++) {
         const a = i / N * Math.PI * 2, x = Math.sin(a) * rx, z = cz + Math.cos(a) * rz;
-        const v = new THREE.Vector3(x, y, z).applyMatrix4(toMesh); pos.push(v.x, v.y, v.z);
-        const side = Math.max(-1, Math.min(1, x / rx * 1.8)) * .5 + .5; // 1 = kiri (+x), 0 = kanan
-        si.push(H, LL, RL, 0); sw.push(1 - legW, legW * side, legW * (1 - side), 0);
+        const legW = ramp * (.62 + .32 * Math.max(0, Math.cos(a))); // depan lebih ikut paha (lutut tidak menembus saat menunduk)
+        const v = new THREE.Vector3(x, y, z).applyMatrix4(toMesh); pos.push(v.x, v.y, v.z); cols.push(c.r, c.g, c.b);
+        // kedua sisi ikut rata-rata kedua paha (kuda-kuda: kaki depan & belakang saling meniadakan → rok jatuh lurus, simetris),
+        // ditambah sedikit pengaruh paha di sisinya sendiri agar kain tetap terangkat saat menendang
+        const sd = Math.max(-1, Math.min(1, x / rx * 1.2)) * .3; // + = kiri (+x)
+        si.push(H, LL, RL, 0); sw.push(1 - legW, legW * (.5 + sd), legW * (.5 - sd), 0);
       }
     }
-    for (let j = 0; j < R; j++) for (let i = 0; i < N; i++) {
-      const a = (i + .5) / N * Math.PI * 2, y = Y0 + (Y1 - Y0) * (j + .5) / R;
-      if (y < SLIT && Math.abs(Math.cos(a)) < .2) continue; // belahan samping
-      const p0 = j * (N + 1) + i, p1 = p0 + N + 1; idx.push(p0, p1, p0 + 1, p0 + 1, p1, p1 + 1);
-    }
+    for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < N; i++) { const p0 = j * (N + 1) + i, p1 = p0 + N + 1; idx.push(p0, p1, p0 + 1, p0 + 1, p1, p1 + 1); }
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); geo.setIndex(idx);
     geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
     geo.computeVertexNormals();
-    const gm = (this.toon[0] as THREE.MeshToonMaterial).gradientMap, col = new THREE.Color(0x3e3f4a);
-    if (alt) col.multiplyScalar(2.6);
-    const mat = new THREE.MeshToonMaterial({ color: col, gradientMap: gm, side: THREE.DoubleSide }); this.toon.push(mat);
-    const skirt = new THREE.SkinnedMesh(geo, mat); skirt.castShadow = true; skirt.frustumCulled = false;
-    skirt.bind(sk, body.bindMatrix); body.parent!.add(skirt); skirt.position.copy(body.position); skirt.quaternion.copy(body.quaternion); skirt.scale.copy(body.scale);
-    const o = new THREE.SkinnedMesh(geo, ol); o.bind(sk, body.bindMatrix); o.frustumCulled = false; o.position.copy(body.position); o.quaternion.copy(body.quaternion); o.scale.copy(body.scale);
-    body.parent!.add(o); this.outlines.push(o);
-    const at = (b: THREE.Object3D, x: number, y: number, z: number) => b.worldToLocal(this.root.localToWorld(new THREE.Vector3(x, y, z)));
-    // kancing simpul putih menyilang dari leher ke ketiak kanan, ditempel di permukaan dada (z dicari dari verteks atasan jubah)
-    const top = meshes.find(m => m.name === 'garment-jerkin'), tp = top?.geometry.getAttribute('position');
-    const sp = bone('Spine2'), knot = new THREE.MeshToonMaterial({ color: alt ? 0x3e3f4a : 0xece6d6, gradientMap: gm }); this.toon.push(knot);
-    if (top && tp) {
-      const toRoot = new THREE.Matrix4().copy(this.root.matrixWorld).invert().multiply(top.matrixWorld), q = new THREE.Vector3();
-      for (const y of [1.335, 1.295, 1.255, 1.215]) {
-        const x = -(1.36 - y) * .75; let zMax = -1;
-        for (let i = 0; i < tp.count; i++) { q.fromBufferAttribute(tp, i).applyMatrix4(toRoot); if (Math.abs(q.x - x) < .025 && Math.abs(q.y - y) < .025) zMax = Math.max(zMax, q.z); }
-        if (zMax < 0) continue;
-        const k = new THREE.Mesh(new THREE.CapsuleGeometry(.0055, .026, 3, 6), knot); k.rotation.z = Math.PI / 2;
-        k.position.copy(at(sp, x, y, zMax + .006)); k.scale.setScalar(1 / this.root.scale.x); k.frustumCulled = false; sp.add(k);
+    const outer = this.mat(0xffffff, { vertexColors: true }), inner = new THREE.MeshBasicMaterial({ color: o.col.clone().multiplyScalar(.6), side: THREE.BackSide }); // tidak terlalu gelap: lutut yang sedikit menembus saat menunduk tidak jadi bercak hitam
+    for (const mt of [outer, inner, ol]) {
+      const m = new THREE.SkinnedMesh(geo, mt); m.castShadow = mt === outer; m.frustumCulled = false;
+      m.bind(sk, body.bindMatrix); body.parent!.add(m); m.position.copy(body.position); m.quaternion.copy(body.quaternion); m.scale.copy(body.scale);
+      if (mt === ol) this.outlines.push(m);
+    }
+  }
+  /** Kepala model manusia (human-assassin-base): model dasar hanya punya pelat wajah (sisanya tertutup tudung & masker).
+   *  Dibuat: tempurung kepala, telinga, leher belakang, alis, dan rambut ('short' disisir ke belakang, 'spiky' runcing, 'long' berkuncir). */
+  private humanHead(bone: (n: string) => THREE.Bone, o: { skin: number; hair: 'short' | 'spiky' | 'long'; col: THREE.Color; tip?: THREE.Color; brow?: number; emissive?: number }) {
+    const hf = this.modelFrame(bone('Head')), skinM = this.mat(o.skin), hairM = this.mat(o.col, o.emissive ? { emissive: o.col.clone().multiplyScalar(o.emissive) } : {});
+    this.part(hf, new THREE.SphereGeometry(1, 20, 14), skinM, [0, 1.54, .015], [.084, .108, .086], [0, 0, 0], false); // tempurung (di belakang pelat wajah)
+    for (const s of [1, -1]) this.part(hf, new THREE.SphereGeometry(1, 10, 8), skinM, [s * .083, 1.535, .02], [.014, .028, .02], [0, 0, s * .15]); // telinga
+    // tudung rambut: setengah bola dimiringkan ke belakang → garis rambut di dahi (y ±1,6), tengkuk rendah
+    this.part(hf, new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI * .55), hairM, [0, 1.542, .012], [.094, .122, .102], [-.62, 0, 0]);
+    this.part(hf, new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI * .5), hairM, [0, 1.6, .005], [.09, .06, .098], [-.25, 0, 0], false);
+    if (o.hair === 'spiky') { // jambul runcing disisir ke belakang, sedikit bergetar
+      const spikes: [number, number, number, number, number, number][] = [ // x, y, z, miring depan-belakang, miring samping, panjang
+        [0, 1.64, .07, -.85, 0, .14], [.045, 1.63, .06, -.95, -.35, .12], [-.045, 1.63, .06, -.95, .35, .12],
+        [0, 1.665, 0, -1.25, 0, .17], [.055, 1.65, -.01, -1.3, -.45, .15], [-.055, 1.65, -.01, -1.3, .45, .15],
+        [0, 1.63, -.07, -1.9, 0, .16], [.045, 1.615, -.065, -1.95, -.18, .13], [-.045, 1.615, -.065, -1.95, .18, .13],
+        [.075, 1.6, -.02, -1.6, -.55, .11], [-.075, 1.6, -.02, -1.6, .55, .11]];
+      spikes.forEach(([x, y, z, rx, rz, h], i) => {
+        const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.set(rx, 0, rz); hf.add(g);
+        this.part(g, new THREE.ConeGeometry(.034, h, 6), hairM, [0, h / 2 - .01, 0]);
+        this.sway.push({ o: g, a: .05, s: 11 + i * 1.3, base: g.rotation.clone() });
+      });
+    }
+    if (o.hair === 'long') { // poni samping, dua juntai di depan telinga, dan kuncir panjang yang berayun
+      const tip = this.mat(o.tip ?? o.col);
+      for (const s of [1, -1]) {
+        this.part(hf, new THREE.SphereGeometry(1, 12, 8), hairM, [s * .05, 1.6, .075], [.05, .03, .035], [-.3, 0, s * .5], false);
+        this.chain(hf, [s * .078, 1.575, .035], [{ geo: new THREE.CapsuleGeometry(.018, .09, 3, 8), mat: hairM, len: .12, tilt: .08, amp: .05, sp: 3.1 + s * .3 },
+          { geo: new THREE.CapsuleGeometry(.014, .07, 3, 8), mat: tip, len: .09, tilt: .1, amp: .07, sp: 3.4 + s * .3 }]);
       }
+      this.part(hf, new THREE.TorusGeometry(.026, .009, 6, 14), this.mat(0xf4fbff), [0, 1.6, -.1], [1, 1, 1], [.9, 0, 0], false); // ikat rambut
+      this.chain(hf, [0, 1.6, -.105], [
+        { geo: new THREE.CapsuleGeometry(.038, .1, 4, 10), mat: hairM, len: .13, tilt: .38, amp: .06, sp: 2.6 },
+        { geo: new THREE.CapsuleGeometry(.034, .1, 4, 10), mat: hairM, len: .13, tilt: -.2, amp: .08, sp: 2.9 },
+        { geo: new THREE.CapsuleGeometry(.028, .09, 4, 10), mat: tip, len: .12, tilt: -.15, amp: .13, sp: 3.2 },
+        { geo: new THREE.CapsuleGeometry(.018, .07, 4, 10), mat: tip, len: .1, tilt: -.1, amp: .16, sp: 3.5 }], false); // tanpa outline per ruas: garis di sambungan membuat kuncir terlihat bersegmen
     }
-    // kepala: model dasar hanya punya pelat wajah (sisanya tertutup tudung). Tempurung kepala, telinga, leher belakang, dan rambut
-    // pendek disisir ke belakang dibuat di sini, dalam koordinat model (grup yang sumbunya disamakan dengan akar model).
-    const modelFrame = (b: THREE.Object3D) => { const g = new THREE.Group(); new THREE.Matrix4().copy(b.matrixWorld).invert().multiply(this.root.matrixWorld).decompose(g.position, g.quaternion, g.scale); b.add(g); return g; };
-    const skinM = new THREE.MeshToonMaterial({ color: 0xe3b994, gradientMap: gm }), hairM = new THREE.MeshToonMaterial({ color: 0x17151b, gradientMap: gm });
-    this.toon.push(skinM, hairM);
-    const part = (par: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, p: number[], s: number[], r: number[] = [0, 0, 0], line = true) => {
-      const m = new THREE.Mesh(geo, mat); m.position.fromArray(p); m.scale.fromArray(s); m.rotation.fromArray(r as [number, number, number]); m.castShadow = true; m.frustumCulled = false; par.add(m);
-      if (line) { const o = new THREE.Mesh(geo, outlineBasic); o.scale.setScalar(1.07); m.add(o); this.outlines.push(o); }
-      return m;
-    };
-    const hf = modelFrame(bone('Head')), C = [0, 1.54, .015];
-    part(hf, new THREE.SphereGeometry(1, 20, 14), skinM, C, [.084, .108, .086], [0, 0, 0], false); // tempurung (di belakang pelat wajah)
-    for (const s of [1, -1]) part(hf, new THREE.SphereGeometry(1, 10, 8), skinM, [s * .083, 1.535, .02], [.014, .028, .02], [0, 0, s * .15]); // telinga
-    // rambut: tudung setengah bola yang dimiringkan ke belakang → garis rambut di dahi (y ±1,6), tengkuk rendah di belakang
-    const cap = new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI * .55);
-    part(hf, cap, hairM, [0, 1.542, .012], [.094, .122, .102], [-.62, 0, 0]);
-    part(hf, new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI * .5), hairM, [0, 1.6, .005], [.09, .06, .098], [-.25, 0, 0], false); // volume atas disisir ke belakang
-    // leher belakang (model dasar hanya punya bagian depan leher dari masker)
-    const nf = modelFrame(bone('Neck'));
-    part(nf, new THREE.CylinderGeometry(.046, .05, .12, 12), skinM, [0, 1.43, .0], [1, 1, 1], [0, 0, 0], false);
-    // alis tebal (wajah dewasa yang tegas)
-    const head = bone('Head'), brow = new THREE.MeshToonMaterial({ color: 0x17151b, gradientMap: gm }); this.toon.push(brow);
-    for (const s of [1, -1]) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(.046, .012, .012), brow); b.position.copy(at(head, s * .036, 1.581, .117)); b.rotation.z = s * -.1; b.scale.setScalar(1 / this.root.scale.x); b.frustumCulled = false; head.add(b);
+    const nf = this.modelFrame(bone('Neck'));
+    this.part(nf, new THREE.CylinderGeometry(.046, .05, .12, 12), skinM, [0, 1.43, 0], [1, 1, 1], [0, 0, 0], false); // leher belakang
+    const brow = this.mat(o.brow ?? 0x17151b);
+    for (const s of [1, -1]) this.part(hf, new THREE.BoxGeometry(.046, .012, .012), brow, [s * .036, 1.581, .117], [1, 1, 1], [0, 0, s * -.1], false);
+    return hf;
+  }
+  /** Cincin di pergelangan (manset/gelang), mengikuti lengan bawah; sumbu lengan = X pada pose T model dasar. */
+  private wristRings(bone: (n: string) => THREE.Bone, mat: THREE.Material, back: number, r: number, len: number, line = true) {
+    const out: THREE.Mesh[] = [];
+    for (const [fore, hand] of [['LeftForeArm', 'LeftHand'], ['RightForeArm', 'RightHand']]) {
+      const fb = bone(fore), hb = bone(hand); if (!fb || !hb) continue;
+      const hp = this.root.worldToLocal(hb.getWorldPosition(new THREE.Vector3())), sd = Math.sign(hp.x) || 1;
+      out.push(this.part(this.modelFrame(fb), new THREE.CylinderGeometry(r, r * 1.06, len, 14, 1, true), mat, [hp.x - sd * back, hp.y, hp.z], [1, 1, 1], [0, 0, Math.PI / 2], line));
     }
+    return out;
+  }
+  /** Titik permukaan depan pakaian (z terbesar) di sekitar (x, y) koordinat model, untuk menempelkan kancing/lambang. */
+  private frontZ(meshes: THREE.Mesh[], name: string, x: number, y: number, r = .025) {
+    const m = meshes.find(k => k.name === name), tp = m?.geometry.getAttribute('position'); if (!m || !tp) return -1;
+    const toRoot = new THREE.Matrix4().copy(this.root.matrixWorld).invert().multiply(m.matrixWorld), q = new THREE.Vector3(); let z = -1;
+    for (let i = 0; i < tp.count; i++) { q.fromBufferAttribute(tp, i).applyMatrix4(toRoot); if (Math.abs(q.x - x) < r && Math.abs(q.y - y) < r) z = Math.max(z, q.z); }
+    return z;
+  }
+
+  /** Sifu Wing: rok jubah changshan sampai betis, kancing simpul, manset putih, kepala berambut pendek disisir ke belakang. */
+  private sifuLook(bone: (n: string) => THREE.Bone, meshes: THREE.Mesh[], ol: THREE.Material, alt: boolean) {
+    const robe = new THREE.Color(0x3e3f4a); if (alt) robe.multiplyScalar(2.6);
+    this.skirt(bone, meshes, ol, { col: robe, y0: .99, y1: .27, r0: [.195, .14], r1: [.29, .25], cz: -.035 }); // ujung lebih lebar ke belakang: kaki belakang kuda-kuda tidak menembus
+    const sp = this.modelFrame(bone('Spine2')), knot = this.mat(alt ? 0x3e3f4a : 0xece6d6);
+    for (const y of [1.335, 1.295, 1.255, 1.215]) { // kancing simpul menyilang dari leher ke ketiak kanan
+      const x = -(1.36 - y) * .75, z = this.frontZ(meshes, 'garment-jerkin', x, y); if (z < 0) continue;
+      this.part(sp, new THREE.CapsuleGeometry(.0055, .026, 3, 6), knot, [x, y, z + .006], [1, 1, 1], [0, 0, Math.PI / 2], false);
+    }
+    this.humanHead(bone, { skin: 0xe3b994, hair: 'short', col: new THREE.Color(0x17151b) });
+    this.wristRings(bone, this.mat(alt ? 0x3e3f4a : 0xece6d6), .045, .047, .06); // manset putih terlipat
+  }
+  /** Aqualis: rok jubah toska mengalir bertepi putih, rambut panjang berkuncir sian, cincin air bercahaya di lengan (PRD bagian 10). */
+  private aqualisLook(bone: (n: string) => THREE.Bone, meshes: THREE.Mesh[], ol: THREE.Material, alt: boolean) {
+    this.skirt(bone, meshes, ol, { col: this.altC(0x157f96, alt), hem: this.altC(0xe8fbff, alt), y0: .97, y1: .4, r0: [.19, .135], r1: [.27, .2] });
+    this.humanHead(bone, { skin: 0xf2c9a8, hair: 'long', col: this.altC(0x39d5d0, alt), tip: this.altC(0x9ff3f0, alt), brow: 0x2a6f78 });
+    const water = new THREE.MeshBasicMaterial({ color: this.altC(0x5ff0ff, alt), transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false });
+    for (const back of [.07, .15]) for (const m of this.wristRings(bone, water, back, .056 + back * .08, .014, false)) this.pulse.push({ o: m, k: back * 20 });
+  }
+  /** Zephyr: syal angin panjang (dua ruas berayun) melilit leher. */
+  private zephyrLook(bone: (n: string) => THREE.Bone, alt: boolean) {
+    const nf = this.modelFrame(bone('Neck')), mint = this.mat(this.altC(0x6fe3b8, alt)), white = this.mat(0xf4fbf9);
+    // lilitan di atas kerah mantel (kerah setinggi y ±1,53), lalu dua ujung panjang yang berkibar di punggung
+    this.part(nf, new THREE.TorusGeometry(.072, .032, 8, 20), mint, [0, 1.535, -.02], [1, 1, .92], [Math.PI / 2 - .2, 0, 0]);
+    this.part(nf, new THREE.TorusGeometry(.078, .012, 6, 20), white, [0, 1.51, -.02], [1, 1, .92], [Math.PI / 2 - .2, 0, 0], false);
+    for (const [x, sp, len] of [[.04, 3.2, .26], [-.035, 3.7, .22]] as const)
+      this.chain(nf, [x, 1.53, -.09], [{ geo: new THREE.BoxGeometry(.1, len, .018), mat: mint, len, tilt: .32, amp: .16, sp },
+        { geo: new THREE.BoxGeometry(.09, len * .9, .016), mat: mint, len: len * .9, tilt: .22, amp: .22, sp: sp + .5 },
+        { geo: new THREE.BoxGeometry(.08, len * .55, .014), mat: white, len: len * .55, tilt: .15, amp: .28, sp: sp + 1 }]);
+  }
+  /** Voltrix: rambut runcing kuning (sedikit menyala) dan lambang petir zig-zag di dada. */
+  private voltrixLook(bone: (n: string) => THREE.Bone, meshes: THREE.Mesh[], alt: boolean) {
+    this.humanHead(bone, { skin: 0xd9b08c, hair: 'spiky', col: this.altC(0xffe83a, alt), emissive: .25, brow: 0x2a2210 });
+    const sp = this.modelFrame(bone('Spine2')), c = this.altC(0xffe83a, alt), bolt = this.mat(c, { emissive: c.clone().multiplyScalar(.35) });
+    const segs: [number, number, number, number][] = [[.012, 1.29, .05, -.5], [-.004, 1.255, .045, .7], [.01, 1.22, .05, -.5]]; // x, y, panjang, sudut
+    for (const [x, y, len, r] of segs) { const z = this.frontZ(meshes, 'garment-jerkin', x, y, .03); if (z > 0) this.part(sp, new THREE.BoxGeometry(.016, len, .008), bolt, [x, y, z + .004], [1, 1, 1], [0, 0, r], false); }
   }
   /** Pyrra: tudung kultus dilepas, diganti rambut api (kerucut jingga-kuning menyala; biru untuk pemain 2) yang berkobar di kepala. */
   private flameHair(bone: (n: string) => THREE.Bone, alt: boolean) {
@@ -427,6 +519,7 @@ export class GlbRig {
     _m.multiplyMatrices(_inv, this.drv.pelvis.matrixWorld); _v.setFromMatrixPosition(_m).applyMatrix4(this.hipsParentInv);
     this.hips.position.copy(_v);
     for (const w of this.sway) w.o.rotation.x = w.base.x + Math.sin(time * w.s + w.s) * w.a;
+    for (const p of this.pulse) p.o.scale.setScalar(1 + Math.sin(time * 4 + p.k) * .1);
     this.aim();
   }
   /** rotasi istirahat gabungan dari tulang `a` (eksklusif) sampai `b` (inklusif) */

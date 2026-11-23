@@ -32,6 +32,19 @@ const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b
 const bump = (c, r, x) => 1 - smoothstep(0, 1, Math.abs(x - c) / r);
 const scale = (pos, k) => { const q = []; for (let i = 0; i < pos.getCount(); i++) { pos.getElement(i, q); pos.setElement(i, q.map(x => x * k)); } };
 
+/** Rompi berkorset human-assassin-base → atasan lurus: dada diratakan, pinggang diluruskan, sedikit longgar (Sifu, Voltrix). */
+const flatTop = pos => each(pos, (x, y, z) => {
+  if (y > 1.12 && y < 1.33 && z > .085) z = .085 + (z - .085) * .3;
+  const ax = Math.abs(x), inner = 1 - smoothstep(.22, .3, ax);
+  x *= 1 + .3 * bump(1.05, .13, y) * inner;
+  const k = 1 + .06 * inner * smoothstep(.88, .95, y); x *= k; z = .01 + (z - .01) * k;
+  return [x, y, z];
+});
+/** Celana human-assassin-base: pinggul dirampingkan & bokong diratakan, kaki sedikit lebih longgar (Raka, Voltrix). */
+const flatHips = pos => each(pos, (x, y, z) => [x * (y > .82 ? .9 : 1.06), y, y > .76 && y < .98 && z < -.085 ? -.085 + (z + .085) * .35 : z]);
+/** Masker human-assassin-base dipakai sebagai dagu & leher; pangkal leher di dalam kerah diberi warna kain agar celah kerah tertutup. */
+const neckCloth = c => (pos, col) => paint(pos, col, (x, y) => y < 1.395 ? c : null);
+
 // warna asli (linear ×255, lihat COLOR_0) → warna baru (sRGB). Yang tidak disebut tetap.
 const CHARS = {
   umbra: {
@@ -133,24 +146,16 @@ const CHARS = {
       'garment-trousers': { '27,28,34': 0x1d1d24 },
       'garment-bracers': { '41,42,48': 0x3e3f4a },
       'garment-gloves': { '51,38,34': 0xe3b994, '26,19,17': 0xc39672 }, // sarung tangan → tangan telanjang
+      'garment-boots': { '27,22,22': 0x15151a, '20,22,26': 0x15151a, '4,4,6': 0xf2efe6 }, // sepatu kain hitam, sol putih (warna sol sendiri di model dasar: rapi tanpa cat)
     },
     shape: {
       // rompi berkorset → atasan changshan: dada rata, pinggang lurus, sedikit longgar
-      'garment-jerkin': (pos, col) => {
-        each(pos, (x, y, z) => {
-          if (y > 1.12 && y < 1.33 && z > .085) z = .085 + (z - .085) * .3;
-          const ax = Math.abs(x), inner = 1 - smoothstep(.22, .3, ax);
-          x *= 1 + .3 * bump(1.05, .13, y) * inner;
-          const k = 1 + .06 * inner * smoothstep(.88, .95, y); x *= k; z = .01 + (z - .01) * k;
-          return [x, y, z];
-        });
-        paint(pos, col, () => 0x3e3f4a); // segitiga rompi terlalu besar untuk dicat kancing: kancing dibuat di GlbRig
-      },
-      'garment-mask': (pos, col) => paint(pos, col, (x, y) => y < 1.395 ? 0x3e3f4a : null), // pangkal leher di dalam kerah = kain jubah (celah kerah tertutup)
-      'garment-collar': (pos, col) => paint(pos, col, (x, y) => y > 1.435 ? 0xece6d6 : null), // tepi kerah tegak putih
-      'garment-bracers': (pos, col) => paint(pos, col, x => Math.abs(x) > .575 ? 0xece6d6 : 0x3e3f4a), // lengan jubah sampai pergelangan + manset putih terlipat
+      'garment-jerkin': (pos, col) => { flatTop(pos); paint(pos, col, () => 0x3e3f4a); }, // kancing dibuat di GlbRig (segitiga terlalu besar untuk dicat)
+      'garment-mask': neckCloth(0x3e3f4a),
+      // panel punggung runcing (bentuk capelet) dipotong menjadi penutup bahu belakang saja
+      'garment-back-panel': pos => cullAny(pos, (x, y) => y < 1.2),
+      // kerah & lengan polos: segitiga besar tidak bisa dicat rapi (warna jadi gradasi); manset putih dibuat sebagai cincin di GlbRig
       body: pos => each(pos, (x, y, z) => [Math.abs(x) < .1 && y > 1.45 && y < 1.53 ? x * 1.1 : x, y, z]), // wajah sedikit lebih lebar
-      'garment-boots': (pos, col) => paint(pos, col, (x, y) => y < .03 ? 0xf2efe6 : 0x15151a), // sepatu kain hitam bersol putih
     },
   },
   // Ulrak: orc pemburu. Kulit lebih cerah agar terbaca di arena gelap, bulu serigala abu-perak, aksen mint (Angin) di busur & panah
@@ -166,6 +171,75 @@ const CHARS = {
       'arrow-body': { '32,59,11': 0x6fe3b8, '70,9,9': 0xeef9f6, '67,58,47': 0xb8c0c8 }, // bulu panah mint & putih, mata panah baja
     },
     shape: {},
+  },
+  // ---- CR-011: model GLB untuk Aqualis, Zephyr, Voltrix (memakai ulang model dasar; rambut & aksesori di GlbRig) ----
+  // Aqualis (Air): model manusia (bentuk asli dipertahankan) → pejuang air. Korset toska bertali gelap, capelet putih bertepi
+  // toska, celana & sepatu bot toska-putih, sarung tangan putih. Masker = dagu & leher; tempurung kepala, rambut panjang
+  // berkuncir, rok jubah mengalir, dan cincin air di lengan dibuat di GlbRig. (Model kultus api tidak dipakai: wajahnya tengkorak.)
+  aqualis: {
+    src: 'human-assassin-base.glb',
+    drop: ['garment-harness', 'garment-pauldrons', 'garment-hood', 'garment-knee-pads', 'stiletto', 'garment-hair'],
+    skin: ['garment-mask'],
+    pal: {
+      body: { '194,144,112': 0xf2c9a8, '128,87,63': 0xd6aa88, '4,3,2': 0x3a2a30, '11,4,2': 0xc0706e, '3,3,4': 0x1a3a44 }, // bibir merah muda, mata biru gelap
+      'garment-mask': { '25,25,27': 0xf2c9a8 },
+      'garment-jerkin': { '35,36,41': 0x157f96, '16,16,19': 0x0c4252 },
+      'garment-collar': { '46,47,51': 0xe8fbff, '25,25,27': 0xe8fbff },
+      'garment-capelet': { '38,39,45': 0xe8fbff, '95,22,34': 0x39d5d0 },
+      'garment-back-panel': { '95,22,34': 0x10667a },
+      'garment-trousers': { '27,28,34': 0x0e4d5c },
+      'garment-bracers': { '41,42,48': 0xe8fbff },
+      'garment-gloves': { '51,38,34': 0xe8fbff, '26,19,17': 0x39d5d0 },
+      'garment-boots': { '27,22,22': 0xe8fbff, '20,22,26': 0x39d5d0, '4,4,6': 0x0a2a33 },
+    },
+    shape: {
+      'garment-mask': neckCloth(0xe8fbff),
+      'garment-back-panel': pos => cullAny(pos, (x, y) => y < 1.2),
+    },
+  },
+  // Zephyr (Angin): elf assassin → pengelana angin. Mantel panjang hijau giok bertepi putih, celana hijau gelap, sabuk putih
+  // bergesper mint, rambut putih; tudung & senjata dilepas, syal angin panjang ditambahkan di GlbRig.
+  zephyr: {
+    src: 'elf-assassin-base.glb',
+    drop: ['garment-hood', 'stiletto', 'rapier-body'],
+    pal: {
+      body: { '194,139,104': 0xf0cfb0, '141,82,63': 0xd4ac8c, '147,97,70': 0xdcb294, '149,88,67': 0xd6a888, '159,96,73': 0xd6a888, '37,16,13': 0x8a5a48 },
+      'garment-coat': { '12,17,34': 0x2f9f84, '3,4,8': 0x1d6b58, '18,25,48': 0xf4fbf9, '5,7,14': 0x24806a, '147,97,70': 0xdcb294 },
+      'garment-trousers': { '4,6,10': 0x234f46 },
+      'garment-belt': { '34,22,13': 0xf4fbf9, '17,11,7': 0xc8d8d2, '82,80,80': 0x6fe3b8 },
+      'garment-pouches': { '55,36,27': 0x2a5a4e, '82,80,80': 0x6fe3b8 },
+      'garment-bracers': { '55,36,27': 0xf4fbf9, '17,11,7': 0x6fe3b8 },
+      'garment-boots': { '38,23,13': 0x2a3a36, '12,8,5': 0x6fe3b8, '8,5,4': 0x1a2420 },
+      'garment-hair': { '10,11,13': 0xe9f3f0 },
+    },
+    shape: {},
+  },
+  // Voltrix (Petir): model manusia (seperti Sifu) → petarung petir. Jaket indigo, pelindung bahu & lutut kuning, sarung tangan
+  // gelap berbuku kuning; masker = dagu & leher kulit, tempurung kepala & rambut runcing kuning dibuat di GlbRig.
+  voltrix: {
+    src: 'human-assassin-base.glb',
+    drop: ['garment-harness', 'garment-capelet', 'garment-hood', 'stiletto', 'garment-hair'],
+    skin: ['garment-mask'],
+    pal: {
+      body: { '194,144,112': 0xd9b08c, '128,87,63': 0xbb926e, '4,3,2': 0xc69c78, '11,4,2': 0x9a6650, '3,3,4': 0x1a1418 },
+      'garment-mask': { '25,25,27': 0xd9b08c },
+      'garment-jerkin': { '35,36,41': 0x3a2f8f, '16,16,19': 0x1a1830 },
+      'garment-collar': { '46,47,51': 0x1a1830, '25,25,27': 0x1a1830 },
+      'garment-back-panel': { '95,22,34': 0x2a2370 },
+      'garment-trousers': { '27,28,34': 0x23204a },
+      'garment-bracers': { '41,42,48': 0x1a1830 },
+      'garment-pauldrons': { '41,42,48': 0xf2c81e },
+      'garment-knee-pads': { '41,42,48': 0xf2c81e },
+      'garment-gloves': { '51,38,34': 0x1a1830, '26,19,17': 0xf2c81e },
+      'garment-boots': { '27,22,22': 0x1a1830, '20,22,26': 0xf2c81e, '4,4,6': 0x0f0e1c },
+    },
+    shape: {
+      'garment-mask': neckCloth(0x1a1830),
+      'garment-back-panel': pos => cullAny(pos, (x, y) => y < 1.2), // panel punggung runcing → penutup bahu belakang
+      'garment-jerkin': flatTop,
+      'garment-trousers': flatHips,
+      body: pos => each(pos, (x, y, z) => [Math.abs(x) < .1 && y > 1.45 && y < 1.53 ? x * 1.1 : x, y, z]), // wajah sedikit lebih lebar
+    },
   },
   // ---- CR-007: pengganti model prosedural karakter awal ----
   // Pyrra (Api): kultus api → petarung api. Jubah merah tua Pyrra dipotong selutut (tendangan terlihat), kulit hangat,

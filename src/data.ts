@@ -290,7 +290,7 @@ export const CHARS: CharDef[] = [
     id: 'aqualis', name: 'Aqualis', elem: 'air', price: 0,
     role: ['Penyeimbang', 'All-rounder'], style: ['Jarak menengah, serangan mengalir, bisa memulihkan sedikit HP', 'Mid-range, flowing strikes, can restore a little HP'],
     hp: 1020, spd: 4.3, atk: 1.06, def: 1.02, jump: 11, tempo: 1, stats: [3, 3, 3, 4],
-    look: { h: 1, bulk: 1, sh: 1, skin: 0xf2c9a8, c1: 0x157f96, c2: 0xe8fbff, hair: 0x39d5d0, style: 'flow' },
+    look: { h: 1, bulk: 1, sh: 1, skin: 0xf2c9a8, c1: 0x157f96, c2: 0xe8fbff, hair: 0x39d5d0, style: 'glb', base: 'flow' },
     moves: {
       // ciri Air: kontrol jarak menengah + pulih HP. L-L-L ditutup cambuk yang menarik lawan mendekat & menyerap HP,
       // H-H-H ditutup semburan geyser di depan (kena walau lawan agak jauh) yang melontarkan ke atas.
@@ -355,7 +355,7 @@ export const CHARS: CharDef[] = [
     id: 'zephyr', name: 'Zephyr', elem: 'angin', price: 500,
     role: ['Kecepatan', 'Speedster'], style: ['Gesit, menghindar, dorongan jarak jauh', 'Nimble, evasive, long-range pushes'],
     hp: 880, spd: 5.4, atk: .92, def: .9, jump: 12.5, tempo: .85, stats: [2, 5, 2, 4],
-    look: { h: .96, bulk: .85, sh: .9, skin: 0xf0cfb0, c1: 0x2f9f84, c2: 0xf4fbf9, hair: 0xe9f3f0, style: 'swoosh' },
+    look: { h: .96, bulk: .85, sh: .9, skin: 0xf0cfb0, c1: 0x2f9f84, c2: 0xf4fbf9, hair: 0xe9f3f0, style: 'glb', base: 'swoosh' },
     moves: {
       // ciri Angin: gesit & bermain di udara. L-L-L ditutup terjangan yang menembus lawan dan mendarat di belakangnya,
       // H-H-H ditutup tendangan putar yang ikut melompat bersama lawan agar langsung bisa disambung kombo udara.
@@ -373,7 +373,7 @@ export const CHARS: CharDef[] = [
     id: 'voltrix', name: 'Voltrix', elem: 'petir', price: 500,
     role: ['Ledakan damage', 'Burst'], style: ['Serangan cepat, kombo pendek, peluang menyetrum', 'Fast strikes, short combos, chance to shock'],
     hp: 880, spd: 4.9, atk: 1.14, def: .88, jump: 11.5, tempo: .85, stats: [5, 4, 1, 3],
-    look: { h: 1, bulk: .92, sh: 1, skin: 0xd9b08c, c1: 0x3a2f8f, c2: 0x1a1830, hair: 0xffe83a, style: 'bolt' },
+    look: { h: 1, bulk: .92, sh: 1, skin: 0xd9b08c, c1: 0x3a2f8f, c2: 0x1a1830, hair: 0xffe83a, style: 'glb', base: 'bolt' },
     moves: {
       // ciri Petir: setruman yang mengunci lawan. L-L-L ditutup hook yang melumpuhkan (lawan membeku ±0,9 dtk, bebas dilanjut),
       // H-H-H ditutup medan listrik di sekitar Voltrix yang menyetrum beberapa kali lalu meledak.

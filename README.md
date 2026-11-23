@@ -144,6 +144,22 @@ Warna jingga/amber sangat terang di warna verteks otomatis menyala (aturan "bara
 Pyrra api biru, Sylva daun gugur (pergeseran hue di shader), Terrok batu kebiruan. Bentuk prosedural lama (`look.base`)
 tampil bila model gagal dimuat.
 
+## Model baru Aqualis, Zephyr, Voltrix
+
+Tiga karakter awal berikutnya juga memakai model GLB (gameplay tidak berubah; bentuk prosedural lama tetap jadi cadangan).
+Tidak ada model dasar baru, jadi model yang ada dipakai ulang lalu dibedakan lewat pakaian, warna, rambut, dan aksesori:
+
+| Karakter | Model dasar | Hasil |
+| --- | --- | --- |
+| Aqualis | `human-assassin-base.glb` (bentuk asli) | Korset toska, capelet putih, rok jubah mengalir bertepi putih, rambut panjang berkuncir sian, cincin air bercahaya di lengan |
+| Zephyr | `elf-assassin-base.glb` | Mantel hijau giok, rambut putih, sabuk putih, syal angin panjang yang berkibar; tudung & senjata dilepas |
+| Voltrix | `human-assassin-base.glb` (dada rata) | Jaket indigo dengan lambang petir, pelindung bahu & lutut kuning, rambut runcing kuning yang sedikit menyala |
+
+Model manusia hanya punya pelat wajah, jadi tempurung kepala, telinga, leher belakang, alis, dan rambut dibuat di
+`GlbRig.humanHead` (dipakai Sifu, Aqualis, Voltrix); masker model dasar diwarnai kulit menjadi dagu dan leher. Rok berkulit
+(`GlbRig.skirt`) dipakai Sifu dan Aqualis. Palet pemain 2 memutar kanal warna kain (`rot`): Aqualis magenta, Zephyr violet,
+Voltrix merah. Bangun ulang model: `npm run asset -- aqualis zephyr voltrix`.
+
 ## Arena Jalan Kota (CR-008)
 
 Arena kedelapan, netral (tanpa bonus elemen), 300 koin: jalan raya kota saat senja dengan ruko, neon, lampu jalan,
